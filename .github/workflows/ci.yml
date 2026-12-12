@@ -32,7 +32,11 @@ jobs:
         run: npm run lint
 
       - name: Revisión de tipos
-        run: npx tsc --noEmit
+        # Next 16 genera tipos como LayoutProps al compilar; typegen los crea
+        # antes para que tsc funcione en un checkout limpio.
+        run: |
+          npx next typegen
+          npx tsc --noEmit
 
       - name: Tests
         run: npm test
