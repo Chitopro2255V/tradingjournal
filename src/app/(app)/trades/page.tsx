@@ -2,10 +2,14 @@ import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, trades } from "@/db/schema";
+import { ConfirmButton } from "@/components/confirm-button";
+import { IconList, IconPlus, IconUpload } from "@/components/icons";
 import { requireUser } from "@/lib/auth";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import { primaryButton, secondaryButton } from "@/lib/ui";
+import { badge, card, dangerButton, h1Class, mutedText, pageClass, primaryButton, secondaryButton } from "@/lib/ui";
 import { deleteTrade } from "./actions";
+
+const th = "px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted";
 
 export default async function TradesPage() {
   const user = await requireUser();
@@ -20,88 +24,111 @@ export default async function TradesPage() {
     .limit(100);
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-10">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">Operaciones</h1>
-        <Link href="/trades/new" className={primaryButton}>
-          Nueva operación
-        </Link>
+    <main className={pageClass}>
+      <div className="fade-up flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className={h1Class}>Operaciones</h1>
+          <p className={`${mutedText} mt-1`}>Tus últimas {rows.length || ""} operaciones, de la más reciente a la más antigua.</p>
+        </div>
+        <div className="flex gap-2">
+          <Link href="/import" className={secondaryButton}>
+            <IconUpload className="size-4" />
+            Importar
+          </Link>
+          <Link href="/trades/new" className={primaryButton}>
+            <IconPlus className="size-4" />
+            Nueva operación
+          </Link>
+        </div>
       </div>
 
       {rows.length === 0 ? (
-        <p className="mt-8 text-sm text-stone-600">
-          Aún no hay operaciones. Registra la primera con &quot;Nueva operación&quot;.
-        </p>
+        <div className={`${card} fade-up mt-8 p-10 text-center`} style={{ "--i": 1 } as React.CSSProperties}>
+          <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-brand/10 text-brand">
+            <IconList className="size-6" />
+          </span>
+          <p className="mt-4 font-display text-lg font-semibold">Aún no hay operaciones</p>
+          <p className={`${mutedText} mx-auto mt-1 max-w-sm`}>
+            Registra la primera a mano o importa tu historial de MT5 para empezar a medir.
+          </p>
+        </div>
       ) : (
-        <div className="mt-6 overflow-x-auto rounded-md border border-stone-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-stone-200 text-stone-600">
-              <tr>
-                <th className="px-3 py-2 font-medium">Apertura</th>
-                <th className="px-3 py-2 font-medium">Cuenta</th>
-                <th className="px-3 py-2 font-medium">Par</th>
-                <th className="px-3 py-2 font-medium">Lado</th>
-                <th className="px-3 py-2 text-right font-medium">Lotes</th>
-                <th className="px-3 py-2 text-right font-medium">Entrada</th>
-                <th className="px-3 py-2 text-right font-medium">Salida</th>
-                <th className="px-3 py-2 text-right font-medium">Resultado</th>
-                <th className="px-3 py-2 font-medium">¿Seguiste el plan?</th>
-                <th className="px-3 py-2" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-200">
-              {rows.map(({ trade: t, accountName }) => {
-                // Resultado neto = beneficio + comisión + swap (solo para mostrar).
-                const net =
-                  t.profit === null
-                    ? null
-                    : Number(t.profit) + Number(t.commission) + Number(t.swap);
+        <div className={`${card} fade-up mt-6 overflow-hidden`} style={{ "--i": 1 } as React.CSSProperties}>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-line bg-surface-2/60">
+                <tr>
+                  <th className={th}>Apertura</th>
+                  <th className={th}>Cuenta</th>
+                  <th className={th}>Par</th>
+                  <th className={th}>Lado</th>
+                  <th className={`${th} text-right`}>Lotes</th>
+                  <th className={`${th} text-right`}>Entrada</th>
+                  <th className={`${th} text-right`}>Salida</th>
+                  <th className={`${th} text-right`}>Resultado</th>
+                  <th className={th}>Plan</th>
+                  <th className={th} />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {rows.map(({ trade: t, accountName }) => {
+                  // Resultado neto = beneficio + comisión + swap (solo para mostrar).
+                  const net =
+                    t.profit === null
+                      ? null
+                      : Number(t.profit) + Number(t.commission) + Number(t.swap);
 
-                return (
-                  <tr key={t.id}>
-                    <td className="whitespace-nowrap px-3 py-2">
-                      {formatDateTime(t.openedAt)}
-                    </td>
-                    <td className="px-3 py-2">{accountName}</td>
-                    <td className="px-3 py-2 font-medium">{t.symbol}</td>
-                    <td className="px-3 py-2">{t.side === "BUY" ? "Compra" : "Venta"}</td>
-                    <td className="px-3 py-2 text-right">{t.volume}</td>
-                    <td className="px-3 py-2 text-right">{t.entryPrice}</td>
-                    <td className="px-3 py-2 text-right">{t.exitPrice ?? "—"}</td>
-                    <td
-                      className={`px-3 py-2 text-right font-medium ${
-                        net === null
-                          ? ""
-                          : net > 0
-                          ? "text-emerald-800"
-                          : net < 0
-                          ? "text-red-700"
-                          : ""
-                      }`}
-                    >
-                      {formatMoney(net)}
-                    </td>
-                    <td className="px-3 py-2">
-                      {t.followedPlan === null ? "—" : t.followedPlan ? "Sí" : "No"}
-                    </td>
-                    <td className="px-3 py-2">
-                      <div className="flex justify-end gap-2">
-                        <Link href={`/trades/${t.id}`} className={secondaryButton}>
-                          Diario
-                        </Link>
-                        <form action={deleteTrade}>
-                          <input type="hidden" name="id" value={t.id} />
-                          <button type="submit" className={secondaryButton}>
-                            Borrar
-                          </button>
-                        </form>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                  return (
+                    <tr key={t.id} className="transition-colors hover:bg-surface-2/60">
+                      <td className="whitespace-nowrap px-4 py-3 text-muted">{formatDateTime(t.openedAt)}</td>
+                      <td className="px-4 py-3">{accountName}</td>
+                      <td className="px-4 py-3 font-semibold">{t.symbol}</td>
+                      <td className="px-4 py-3">
+                        <span className={t.side === "BUY" ? badge.info : badge.warn}>
+                          {t.side === "BUY" ? "Compra" : "Venta"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">{t.volume}</td>
+                      <td className="px-4 py-3 text-right tabular-nums">{t.entryPrice}</td>
+                      <td className="px-4 py-3 text-right tabular-nums">{t.exitPrice ?? "—"}</td>
+                      <td
+                        className={`px-4 py-3 text-right font-semibold tabular-nums ${
+                          net === null || net === 0 ? "text-muted" : net > 0 ? "text-gain" : "text-loss"
+                        }`}
+                      >
+                        {formatMoney(net)}
+                      </td>
+                      <td className="px-4 py-3">
+                        {t.followedPlan === null ? (
+                          <span className="text-muted">—</span>
+                        ) : t.followedPlan ? (
+                          <span className={badge.gain}>Sí</span>
+                        ) : (
+                          <span className={badge.loss}>No</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1">
+                          <Link href={`/trades/${t.id}`} className={secondaryButton}>
+                            Diario
+                          </Link>
+                          <form action={deleteTrade}>
+                            <input type="hidden" name="id" value={t.id} />
+                            <ConfirmButton
+                              message="¿Borrar esta operación? Se pierden también sus notas del diario."
+                              className={dangerButton}
+                            >
+                              Borrar
+                            </ConfirmButton>
+                          </form>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </main>

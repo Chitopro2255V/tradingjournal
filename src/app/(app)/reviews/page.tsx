@@ -2,20 +2,36 @@ import Link from "next/link";
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, aiReviews } from "@/db/schema";
+import { IconSparkles } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
+import { parseLimits, remainingToday } from "@/lib/ai/limits";
 import type { StoredFindings } from "@/lib/ai/types";
+import { readUsage } from "@/lib/ai/usage";
 import { requireUser } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
-import { inputClass, labelClass, primaryButton } from "@/lib/ui";
+import {
+  badge,
+  card,
+  h1Class,
+  h2Class,
+  inputClass,
+  labelClass,
+  mutedText,
+  noticeError,
+  noticeOk,
+  noticeWarn,
+  pageClass,
+  primaryButton,
+} from "@/lib/ui";
 import { requestReview } from "./actions";
 
 // La llamada a Claude puede tardar; en Vercel esto sube el tiempo máximo de la función.
 export const maxDuration = 60;
 
-const severityStyle = {
-  alta: "bg-red-100 text-red-800",
-  media: "bg-amber-100 text-amber-900",
-  baja: "bg-stone-100 text-stone-700",
+const severityBadge = {
+  alta: badge.loss,
+  media: badge.warn,
+  baja: badge.muted,
 } as const;
 
 export default async function ReviewsPage({
@@ -26,37 +42,56 @@ export default async function ReviewsPage({
   const user = await requireUser();
   const { error, ok } = await searchParams;
 
-  const myAccounts = await db
-    .select()
-    .from(accounts)
-    .where(eq(accounts.userId, user.id))
-    .orderBy(asc(accounts.createdAt));
+  const limits = parseLimits(process.env);
 
-  const past = await db
-    .select({ review: aiReviews, accountName: accounts.name, accountType: accounts.type })
-    .from(aiReviews)
-    .leftJoin(accounts, eq(aiReviews.accountId, accounts.id))
-    .where(eq(aiReviews.userId, user.id))
-    .orderBy(desc(aiReviews.createdAt))
-    .limit(10);
+  const [myAccounts, past, usage] = await Promise.all([
+    db.select().from(accounts).where(eq(accounts.userId, user.id)).orderBy(asc(accounts.createdAt)),
+    db
+      .select({ review: aiReviews, accountName: accounts.name, accountType: accounts.type })
+      .from(aiReviews)
+      .leftJoin(accounts, eq(aiReviews.accountId, accounts.id))
+      .where(eq(aiReviews.userId, user.id))
+      .orderBy(desc(aiReviews.createdAt))
+      .limit(10),
+    readUsage(user.id),
+  ]);
+
+  const remaining = remainingToday(limits, usage.userDay);
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10">
-      <h1 className="text-2xl font-semibold tracking-tight">Revisión con IA</h1>
-      <p className="mt-1 text-sm text-stone-600">
-        Claude lee tus operaciones, tus notas y tu plan, y te señala patrones en tu conducta.
-        Revisa tu proceso; no da señales ni consejos de inversión.
-      </p>
+    <main className={`${pageClass} max-w-3xl`}>
+      <div className="fade-up flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className={h1Class}>Revisión con IA</h1>
+          <p className={`${mutedText} mt-1 max-w-xl`}>
+            Claude lee tus operaciones, tus notas y tu plan, y te señala patrones en tu conducta.
+            Revisa tu proceso; no da señales ni consejos de inversión.
+          </p>
+        </div>
+        {limits.enabled && (
+          <span className={remaining > 0 ? badge.brand : badge.warn}>
+            {remaining} de {limits.userDaily} revisiones hoy
+          </span>
+        )}
+      </div>
+
+      {!limits.enabled && (
+        <p className={`${noticeWarn} mt-6`}>La revisión con IA está desactivada temporalmente.</p>
+      )}
 
       {myAccounts.length === 0 ? (
-        <p className="mt-6 text-sm text-stone-600">
-          Primero necesitas una cuenta con operaciones.{" "}
-          <Link href="/accounts" className="underline underline-offset-4">
+        <div className={`${card} fade-up mt-6 p-6`}>
+          <p className={mutedText}>Primero necesitas una cuenta con operaciones.</p>
+          <Link href="/accounts" className={`${primaryButton} mt-4`}>
             Crear una cuenta
           </Link>
-        </p>
+        </div>
       ) : (
-        <form action={requestReview} className="mt-6 grid gap-4 sm:grid-cols-2">
+        <form
+          action={requestReview}
+          className={`${card} fade-up mt-6 grid gap-4 p-5 sm:grid-cols-2 sm:p-6`}
+          style={{ "--i": 1 } as React.CSSProperties}
+        >
           <div>
             <label htmlFor="accountId" className={labelClass}>
               Cuenta
@@ -82,22 +117,19 @@ export default async function ReviewsPage({
             </select>
           </div>
 
-          <p className="text-xs text-stone-500 sm:col-span-2">
-            Al generar la revisión se envían a la API de Claude tus operaciones del periodo,
-            tus motivos y notas, y tu plan. No se envían nombres de cuenta ni identificadores.
-            Se permiten 5 revisiones cada 24 horas.
+          <p className="text-xs text-muted sm:col-span-2">
+            Al generar la revisión se envían a la API de Claude tus operaciones del periodo, tus
+            motivos y notas, y tu plan. No se envían nombres de cuenta ni identificadores. Límite:{" "}
+            {limits.userDaily} revisiones cada 24 horas.
           </p>
 
           {error && (
-            <p role="alert" className="text-sm text-red-700 sm:col-span-2">
+            <p role="alert" className={`${noticeError} sm:col-span-2`}>
               {error}
             </p>
           )}
           {ok && (
-            <p
-              role="status"
-              className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-900 sm:col-span-2"
-            >
+            <p role="status" className={`${noticeOk} sm:col-span-2`}>
               Revisión lista. Aparece primera en la lista de abajo.
             </p>
           )}
@@ -107,15 +139,16 @@ export default async function ReviewsPage({
               pendingText="Analizando tus operaciones, puede tardar hasta un minuto..."
               className={primaryButton}
             >
+              <IconSparkles className="size-4" />
               Generar revisión
             </SubmitButton>
           </div>
         </form>
       )}
 
-      <h2 className="mt-12 text-lg font-semibold">Revisiones anteriores</h2>
+      <h2 className={`${h2Class} mt-12`}>Revisiones anteriores</h2>
       {past.length === 0 ? (
-        <p className="mt-3 text-sm text-stone-600">Aún no has generado ninguna revisión.</p>
+        <p className={`${mutedText} mt-3`}>Aún no has generado ninguna revisión.</p>
       ) : (
         <div className="mt-4 space-y-4">
           {past.map(({ review: r, accountName, accountType }, index) => {
@@ -124,27 +157,32 @@ export default async function ReviewsPage({
               <details
                 key={r.id}
                 open={index === 0}
-                className="rounded-md border border-stone-200 bg-white p-4"
+                className={`${card} group fade-up p-4 sm:p-5`}
+                style={{ "--i": index + 2 } as React.CSSProperties}
               >
-                <summary className="cursor-pointer text-sm font-medium">
-                  {accountName ?? "Cuenta eliminada"}
-                  {accountType ? ` (${accountType === "DEMO" ? "demo" : "real"})` : ""}
-                  {" · "}
-                  {r.periodStart} a {r.periodEnd}
-                  {" · "}
-                  {f.tradeCount} operaciones
+                <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 text-sm font-semibold">
+                  <span className="grid size-7 place-items-center rounded-lg bg-brand/10 text-brand">
+                    <IconSparkles className="size-4" />
+                  </span>
+                  <span>
+                    {accountName ?? "Cuenta eliminada"}
+                    {accountType ? ` (${accountType === "DEMO" ? "demo" : "real"})` : ""}
+                  </span>
+                  <span className="font-normal text-muted">
+                    {r.periodStart} a {r.periodEnd}, {f.tradeCount} operaciones
+                  </span>
                 </summary>
 
-                <div className="mt-4 space-y-5 text-sm">
-                  <p>{r.summary}</p>
+                <div className="mt-5 space-y-6 text-sm leading-relaxed">
+                  <p className="text-base">{r.summary}</p>
 
                   {f.strengths.length > 0 && (
                     <section>
-                      <h3 className="font-semibold">Lo que haces bien</h3>
+                      <h3 className="font-display font-semibold text-gain">Lo que haces bien</h3>
                       <ul className="mt-2 space-y-2">
                         {f.strengths.map((s, i) => (
                           <li key={i}>
-                            <span className="font-medium">{s.title}.</span> {s.detail}
+                            <span className="font-semibold">{s.title}.</span> {s.detail}
                           </li>
                         ))}
                       </ul>
@@ -153,26 +191,19 @@ export default async function ReviewsPage({
 
                   {f.patterns.length > 0 && (
                     <section>
-                      <h3 className="font-semibold">Patrones que se repiten</h3>
+                      <h3 className="font-display font-semibold text-warn">Patrones que se repiten</h3>
                       <ul className="mt-2 space-y-3">
                         {f.patterns.map((p, i) => (
                           <li key={i}>
-                            <span
-                              className={`mr-2 rounded px-1.5 py-0.5 text-xs font-medium ${severityStyle[p.severity]}`}
-                            >
-                              {p.severity}
-                            </span>
-                            <span className="font-medium">{p.title}.</span> {p.detail}
+                            <span className={`${severityBadge[p.severity]} mr-2`}>{p.severity}</span>
+                            <span className="font-semibold">{p.title}.</span> {p.detail}
                             {p.trades.length > 0 && (
-                              <span className="ml-1 text-stone-500">
+                              <span className="ml-1 text-muted">
                                 Ver:{" "}
                                 {p.trades.map((t, j) => (
                                   <span key={t.id}>
                                     {j > 0 && ", "}
-                                    <Link
-                                      href={`/trades/${t.id}`}
-                                      className="underline underline-offset-4"
-                                    >
+                                    <Link href={`/trades/${t.id}`} className="text-brand underline underline-offset-4">
                                       #{t.ref}
                                     </Link>
                                   </span>
@@ -187,11 +218,11 @@ export default async function ReviewsPage({
 
                   {f.suggestions.length > 0 && (
                     <section>
-                      <h3 className="font-semibold">Qué probar</h3>
-                      <ul className="mt-2 list-disc space-y-2 pl-5">
+                      <h3 className="font-display font-semibold text-brand">Qué probar</h3>
+                      <ul className="mt-2 list-disc space-y-2 pl-5 marker:text-brand">
                         {f.suggestions.map((s, i) => (
                           <li key={i}>
-                            <span className="font-medium">{s.action}</span> {s.why}
+                            <span className="font-semibold">{s.action}</span> {s.why}
                           </li>
                         ))}
                       </ul>
@@ -199,8 +230,8 @@ export default async function ReviewsPage({
                   )}
 
                   {f.caveats.length > 0 && (
-                    <section className="rounded-md bg-stone-50 p-3 text-stone-700">
-                      <h3 className="font-semibold">Límites de este análisis</h3>
+                    <section className="rounded-xl bg-surface-2 p-4 text-muted">
+                      <h3 className="font-semibold text-fg">Límites de este análisis</h3>
                       <ul className="mt-1 list-disc space-y-1 pl-5">
                         {f.caveats.map((c, i) => (
                           <li key={i}>{c}</li>
@@ -209,9 +240,9 @@ export default async function ReviewsPage({
                     </section>
                   )}
 
-                  <p className="text-xs text-stone-500">
-                    Generado el {formatDateTime(r.createdAt)} con {r.model}. Análisis automático
-                    de tus propios registros: no es asesoría financiera, y puede equivocarse.
+                  <p className="text-xs text-muted">
+                    Generado el {formatDateTime(r.createdAt)} con {r.model}. Análisis automático de
+                    tus propios registros: no es asesoría financiera, y puede equivocarse.
                   </p>
                 </div>
               </details>

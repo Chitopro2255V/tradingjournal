@@ -4,7 +4,16 @@ import { SYSTEM_PROMPT } from "./prompts";
 import { ReviewSchema, type ReviewOutput } from "./review-schema";
 
 // Error con mensaje apto para mostrar al usuario.
-export class ReviewError extends Error {}
+// billable = true si la API llegó a procesar la solicitud (pudo costar dinero),
+// y entonces el intento sigue contando para el límite de uso.
+export class ReviewError extends Error {
+  readonly billable: boolean;
+
+  constructor(message: string, billable = false) {
+    super(message);
+    this.billable = billable;
+  }
+}
 
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
 
@@ -31,11 +40,12 @@ export async function generateReview(
     });
 
     if (response.stop_reason === "refusal") {
-      throw new ReviewError("El modelo no pudo generar esta revisión. Inténtalo de nuevo.");
+      throw new ReviewError("El modelo no pudo generar esta revisión. Inténtalo de nuevo.", true);
     }
     if (response.stop_reason === "max_tokens" || !response.parsed_output) {
       throw new ReviewError(
-        "La respuesta llegó incompleta. Prueba con un periodo más corto."
+        "La respuesta llegó incompleta. Prueba con un periodo más corto.",
+        true
       );
     }
 

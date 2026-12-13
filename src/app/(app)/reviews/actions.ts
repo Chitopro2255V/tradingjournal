@@ -1,18 +1,19 @@
 "use server";
 
-import { and, count, desc, eq, gte, isNotNull } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
 import { accounts, aiReviews, tradingPlans, trades } from "@/db/schema";
 import { buildReviewInput, resolveRefs } from "@/lib/ai/payload";
+import { checkLimits, parseLimits } from "@/lib/ai/limits";
 import { generateReview, ReviewError } from "@/lib/ai/review";
 import type { StoredFindings } from "@/lib/ai/types";
+import { readUsage, releaseUsage, reserveUsage } from "@/lib/ai/usage";
 import { requireUserStrict } from "@/lib/auth";
 import { redirectWithError } from "@/lib/form";
 
-const DAILY_LIMIT = 5; // revisiones por usuario cada 24 horas (controla el gasto de la API)
 const MIN_TRADES = 3;
 
 const PERIODS = {
@@ -37,6 +38,12 @@ export async function requestReview(formData: FormData) {
   const { accountId, period } = parsed.data;
   const periodInfo = PERIODS[period];
 
+  // Interruptor general: si está apagado, ni se consulta nada.
+  const limits = parseLimits(process.env);
+  if (!limits.enabled) {
+    redirectWithError("/reviews", "La revisión con IA está desactivada temporalmente.");
+  }
+
   // Seguridad: la cuenta debe ser del usuario con sesión.
   const [account] = await db
     .select()
@@ -44,19 +51,6 @@ export async function requestReview(formData: FormData) {
     .where(and(eq(accounts.id, accountId), eq(accounts.userId, user.id)));
   if (!account) {
     redirectWithError("/reviews", "Esa cuenta no existe o no es tuya");
-  }
-
-  // Límite diario: cada revisión cuesta dinero en la API.
-  const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const [recent] = await db
-    .select({ value: count() })
-    .from(aiReviews)
-    .where(and(eq(aiReviews.userId, user.id), gte(aiReviews.createdAt, since24h)));
-  if (recent.value >= DAILY_LIMIT) {
-    redirectWithError(
-      "/reviews",
-      `Llegaste al límite de ${DAILY_LIMIT} revisiones en 24 horas. Vuelve a intentarlo más tarde.`
-    );
   }
 
   const since =
@@ -75,12 +69,23 @@ export async function requestReview(formData: FormData) {
       )
     );
 
+  // Se valida ANTES de reservar: pedir una revisión sin datos no gasta cupo.
   const closed = rows.filter((r) => r.profit !== null && r.closedAt !== null);
   if (closed.length < MIN_TRADES) {
     redirectWithError(
       "/reviews",
       `Necesitas al menos ${MIN_TRADES} operaciones cerradas en el periodo para una revisión útil (hay ${closed.length}).`
     );
+  }
+
+  // Control de gasto: se reserva el intento y luego se cuenta. Si dos solicitudes
+  // llegan a la vez, ambas ven el conteo completo y la que sobra se rechaza.
+  const reservationId = await reserveUsage(user.id);
+  const usage = await readUsage(user.id, reservationId);
+  const decision = checkLimits(limits, usage, new Date());
+  if (!decision.ok) {
+    await releaseUsage(reservationId);
+    redirectWithError("/reviews", decision.message);
   }
 
   const [plan] = await db
@@ -101,6 +106,9 @@ export async function requestReview(formData: FormData) {
   try {
     result = await generateReview(built.prompt);
   } catch (error) {
+    // Si el fallo ocurrió antes de que la API facturara, se devuelve el cupo.
+    const billable = error instanceof ReviewError && error.billable;
+    if (!billable) await releaseUsage(reservationId);
     redirectWithError(
       "/reviews",
       error instanceof ReviewError ? error.message : "No se pudo generar la revisión."

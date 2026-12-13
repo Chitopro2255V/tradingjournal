@@ -1,79 +1,151 @@
 import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
-import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { accounts, trades } from "@/db/schema";
-import { requireUser } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
+import { AccountSelect } from "@/components/account-select";
+import { CountUp } from "@/components/count-up";
 import { EquityChart } from "@/components/equity-chart";
+import {
+  IconBolt,
+  IconRepeat,
+  IconScale,
+  IconTarget,
+  IconTrendDown,
+  IconTrendUp,
+  IconUpload,
+} from "@/components/icons";
+import { requireUser } from "@/lib/auth";
+import { formatDay, formatMoney, formatPercent } from "@/lib/format";
 import { computeMetrics, groupBy, sessionOf } from "@/lib/metrics";
 import type { Group } from "@/lib/metrics/breakdown";
-import { formatDay, formatMoney, formatNumber, formatPercent } from "@/lib/format";
 import { emotionOptions } from "@/lib/trade-options";
-import { inputClass, labelClass, secondaryButton } from "@/lib/ui";
+import {
+  card,
+  cardHover,
+  h1Class,
+  h2Class,
+  mutedText,
+  noticeWarn,
+  pageClass,
+  primaryButton,
+  secondaryButton,
+} from "@/lib/ui";
 
 const emotionLabel: Record<string, string> = Object.fromEntries(
   emotionOptions.map((o) => [o.value, o.label])
 );
 
-function tone(value: number | null) {
-  if (value === null || value === 0) return "";
-  return value > 0 ? "text-emerald-800" : "text-red-700";
-}
+type Tone = "brand" | "gain" | "loss" | "warn" | "info";
+const chip: Record<Tone, string> = {
+  brand: "bg-brand/10 text-brand",
+  gain: "bg-gain/10 text-gain",
+  loss: "bg-loss/10 text-loss",
+  warn: "bg-warn/10 text-warn",
+  info: "bg-info/10 text-info",
+};
+
+const delay = (i: number) => ({ "--i": i }) as React.CSSProperties;
 
 function Kpi({
+  i,
   label,
-  value,
   hint,
-  valueClass = "",
+  tone,
+  icon,
+  children,
 }: {
+  i: number;
   label: string;
-  value: string;
   hint?: string;
-  valueClass?: string;
+  tone: Tone;
+  icon: React.ReactNode;
+  children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-md border border-stone-200 bg-white p-4">
-      <p className="text-sm text-stone-500">{label}</p>
-      <p className={`mt-1 text-2xl font-semibold tracking-tight ${valueClass}`}>{value}</p>
-      {hint && <p className="mt-1 text-xs text-stone-500">{hint}</p>}
+    <div className={`${cardHover} fade-up p-4`} style={delay(i)}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm text-muted">{label}</p>
+        <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${chip[tone]}`}>
+          {icon}
+        </span>
+      </div>
+      <p className="mt-3 font-display text-2xl font-bold tracking-tight tabular-nums">{children}</p>
+      {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
     </div>
   );
 }
 
-function BreakdownTable({ title, groups }: { title: string; groups: Group[] }) {
-  if (groups.length === 0) return null;
+function WinRateCard({ i, rate, wins, losses }: { i: number; rate: number; wins: number; losses: number }) {
+  const r = 30;
+  const c = 2 * Math.PI * r;
+  const good = rate >= 0.5;
   return (
-    <section>
-      <h3 className="text-base font-semibold">{title}</h3>
-      <div className="mt-2 overflow-x-auto rounded-md border border-stone-200 bg-white">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-stone-200 text-stone-600">
-            <tr>
-              <th className="px-3 py-2 font-medium">Grupo</th>
-              <th className="px-3 py-2 text-right font-medium">Operaciones</th>
-              <th className="px-3 py-2 text-right font-medium">Win rate</th>
-              <th className="px-3 py-2 text-right font-medium">Resultado</th>
-              <th className="px-3 py-2 text-right font-medium">Promedio</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-stone-200">
-            {groups.map((g) => (
-              <tr key={g.key}>
-                <td className="px-3 py-2 font-medium">{g.key}</td>
-                <td className="px-3 py-2 text-right">{g.count}</td>
-                <td className="px-3 py-2 text-right">{formatPercent(g.winRate)}</td>
-                <td className={`px-3 py-2 text-right font-medium ${tone(g.net)}`}>
-                  {formatMoney(g.net)}
-                </td>
-                <td className={`px-3 py-2 text-right ${tone(g.avgNet)}`}>
-                  {formatMoney(g.avgNet)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <div className={`${cardHover} fade-up flex items-center gap-4 p-4`} style={delay(i)}>
+      <svg viewBox="0 0 80 80" className="size-20 shrink-0 -rotate-90" aria-hidden="true">
+        <circle cx="40" cy="40" r={r} fill="none" strokeWidth="8" className="stroke-surface-2" />
+        <circle
+          cx="40"
+          cy="40"
+          r={r}
+          fill="none"
+          strokeWidth="8"
+          strokeLinecap="round"
+          className={`ring ${good ? "stroke-gain" : "stroke-warn"}`}
+          style={
+            {
+              strokeDasharray: c,
+              strokeDashoffset: c * (1 - rate),
+              "--ring-full": c,
+            } as React.CSSProperties
+          }
+        />
+      </svg>
+      <div>
+        <p className="text-sm text-muted">Win rate</p>
+        <p className="font-display text-2xl font-bold tracking-tight tabular-nums">
+          <CountUp value={rate * 100} decimals={1} suffix="%" />
+        </p>
+        <p className="text-xs text-muted">
+          {wins} ganadas, {losses} perdidas
+        </p>
       </div>
+    </div>
+  );
+}
+
+function BreakdownCard({ i, title, groups }: { i: number; title: string; groups: Group[] }) {
+  if (groups.length === 0) return null;
+  const max = Math.max(...groups.map((g) => Math.abs(g.net)), 0.01);
+
+  return (
+    <section className={`${card} fade-up p-4 sm:p-5`} style={delay(i)}>
+      <h3 className="font-display text-base font-semibold">{title}</h3>
+      <ul className="mt-4 space-y-4">
+        {groups.map((g) => {
+          const width = Math.max(4, (Math.abs(g.net) / max) * 100);
+          const up = g.net >= 0;
+          return (
+            <li key={g.key}>
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="truncate font-medium">{g.key}</span>
+                <span className={`font-semibold tabular-nums ${up ? "text-gain" : "text-loss"}`}>
+                  {formatMoney(g.net)}
+                </span>
+              </div>
+              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface-2">
+                <div
+                  className={`bar-in h-full rounded-full ${up ? "bg-gain" : "bg-loss"}`}
+                  style={{ width: `${width}%` }}
+                />
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                {g.count} {g.count === 1 ? "operación" : "operaciones"}, win rate{" "}
+                {formatPercent(g.winRate)}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -86,53 +158,37 @@ export default async function DashboardPage({
   const user = await requireUser();
   const { account } = await searchParams;
 
-  async function signOut() {
-    "use server";
-    const supabase = await createClient();
-    await supabase.auth.signOut();
-    redirect("/login");
-  }
-
   const myAccounts = await db
     .select()
     .from(accounts)
     .where(eq(accounts.userId, user.id))
     .orderBy(asc(accounts.createdAt));
 
-  const header = (
-    <div className="flex items-center justify-between">
-      <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-      <form action={signOut}>
-        <button type="submit" className={secondaryButton}>
-          Cerrar sesión
-        </button>
-      </form>
-    </div>
-  );
-
   if (myAccounts.length === 0) {
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10">
-        {header}
-        <p className="mt-6 text-sm text-stone-600">
-          Aún no tienes cuentas.{" "}
-          <Link href="/accounts" className="underline underline-offset-4">
-            Crea la primera
-          </Link>{" "}
-          y registra o importa tus operaciones para ver tus métricas.
-        </p>
+      <main className={pageClass}>
+        <h1 className={h1Class}>Tu panel</h1>
+        <div className={`${card} fade-up mt-8 p-8 text-center`}>
+          <p className="font-display text-lg font-semibold">Empecemos por tu primera cuenta</p>
+          <p className={`${mutedText} mx-auto mt-2 max-w-md`}>
+            Crea una cuenta (demo o real) y registra o importa tus operaciones para ver tus
+            métricas.
+          </p>
+          <Link href="/accounts" className={`${primaryButton} mt-5`}>
+            Crear mi primera cuenta
+          </Link>
+        </div>
       </main>
     );
   }
 
   // Una cuenta a la vez: mezclar demo con real, o monedas distintas, falsea las cifras.
   const selected = myAccounts.find((a) => a.id === account) ?? myAccounts[0];
-
-  // `selected` viene de las cuentas del usuario, así que sus operaciones son suyas.
   const rows = await db.select().from(trades).where(eq(trades.accountId, selected.id));
 
   const m = computeMetrics(rows);
   const s = m.summary;
+  const positive = s.netTotal >= 0;
 
   const chartData = [
     { label: "Inicio", equity: 0 },
@@ -140,127 +196,132 @@ export default async function DashboardPage({
   ];
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-10">
-      {header}
-
-      <form method="get" className="mt-6 flex items-end gap-3">
-        <div className="w-full max-w-xs">
-          <label htmlFor="account" className={labelClass}>
-            Cuenta
-          </label>
-          <select
-            id="account"
-            name="account"
-            defaultValue={selected.id}
-            className={inputClass}
-          >
-            {myAccounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name} ({a.type === "DEMO" ? "demo" : "real"}, {a.currency})
-              </option>
-            ))}
-          </select>
+    <main className={pageClass}>
+      <div className="fade-up flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className={h1Class}>Tu panel</h1>
+          <p className={`${mutedText} mt-1`}>Cómo van tus operaciones, de un vistazo.</p>
         </div>
-        <button type="submit" className={secondaryButton}>
-          Ver
-        </button>
-      </form>
+        <AccountSelect
+          accounts={myAccounts.map((a) => ({
+            id: a.id,
+            label: `${a.name} (${a.type === "DEMO" ? "demo" : "real"}, ${a.currency})`,
+          }))}
+          selectedId={selected.id}
+          basePath="/dashboard"
+        />
+      </div>
 
       {s.count === 0 ? (
-        <p className="mt-8 text-sm text-stone-600">
-          Esta cuenta aún no tiene operaciones cerradas.{" "}
-          <Link href="/import" className="underline underline-offset-4">
-            Importa un informe de MT5
-          </Link>{" "}
-          o{" "}
-          <Link href="/trades/new" className="underline underline-offset-4">
-            registra una a mano
-          </Link>
-          .
-        </p>
+        <div className={`${card} fade-up mt-8 p-8 text-center`} style={delay(1)}>
+          <p className="font-display text-lg font-semibold">Esta cuenta aún no tiene operaciones cerradas</p>
+          <p className={`${mutedText} mx-auto mt-2 max-w-md`}>
+            Importa tu historial de MT5 o registra una operación a mano para ver tus métricas.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-3">
+            <Link href="/import" className={primaryButton}>
+              <IconUpload className="size-4" />
+              Importar desde MT5
+            </Link>
+            <Link href="/trades/new" className={secondaryButton}>
+              Registrar a mano
+            </Link>
+          </div>
+        </div>
       ) : (
         <>
           {s.count < 30 && (
-            <p className="mt-6 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+            <p className={`${noticeWarn} fade-up mt-6`} style={delay(1)}>
               Con menos de 30 operaciones cerradas estas cifras son orientativas, no
               concluyentes: unas pocas operaciones pueden cambiarlas mucho.
             </p>
           )}
 
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Kpi
-              label={`Resultado neto (${selected.currency})`}
-              value={formatMoney(s.netTotal)}
-              valueClass={tone(s.netTotal)}
-            />
-            <Kpi
-              label="Operaciones"
-              value={String(s.count)}
-              hint={`${s.wins} ganadas, ${s.losses} perdidas${
-                s.breakeven ? `, ${s.breakeven} en cero` : ""
+          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {/* Resultado neto: tarjeta principal */}
+            <div
+              className={`fade-up relative overflow-hidden rounded-2xl p-5 text-on-brand shadow-lg sm:col-span-2 ${
+                positive
+                  ? "bg-linear-to-br from-brand to-brand-2 shadow-brand/25"
+                  : "bg-linear-to-br from-loss to-warn shadow-loss/25"
               }`}
-            />
-            <Kpi label="Win rate" value={formatPercent(s.winRate)} />
-            <Kpi
-              label="Profit factor"
-              value={formatNumber(s.profitFactor)}
-              hint={s.profitFactor === null ? "Sin pérdidas aún" : "Ganancias ÷ pérdidas"}
-            />
-            <Kpi
-              label="Expectativa por operación"
-              value={formatMoney(s.expectancy)}
-              valueClass={tone(s.expectancy)}
-              hint="Resultado medio de cada operación"
-            />
-            <Kpi
-              label="R promedio"
-              value={m.r.average === null ? "—" : `${formatNumber(m.r.average)} R`}
-              hint={`${m.r.count} operaciones con stop. Usa el stop final del informe.`}
-            />
-            <Kpi
-              label="Drawdown máximo"
-              value={m.maxDrawdown.toFixed(2)}
-              hint="Mayor caída desde un máximo"
-            />
-            <Kpi
-              label="Pérdidas seguidas"
-              value={String(s.maxConsecutiveLosses)}
-              hint="Racha máxima"
-            />
+              style={delay(1)}
+            >
+              <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 size-44 rounded-full bg-white/20 blur-2xl" />
+              <div className="relative">
+                <p className="text-sm font-medium opacity-90">
+                  Resultado neto ({selected.currency})
+                </p>
+                <p className="mt-2 font-display text-5xl font-bold tracking-tight tabular-nums">
+                  <CountUp value={s.netTotal} signed />
+                </p>
+                <p className="mt-3 text-sm opacity-90">
+                  {s.count} operaciones cerradas
+                  {s.breakeven ? `, ${s.breakeven} en cero` : ""}
+                </p>
+              </div>
+            </div>
+
+            <WinRateCard i={2} rate={s.winRate ?? 0} wins={s.wins} losses={s.losses} />
+
+            <Kpi i={3} label="Profit factor" tone="info" icon={<IconScale className="size-4" />}
+              hint={s.profitFactor === null ? "Sin pérdidas aún" : "Ganancias ÷ pérdidas"}>
+              {s.profitFactor === null ? "—" : <CountUp value={s.profitFactor} />}
+            </Kpi>
+
+            <Kpi i={4} label="Expectativa por operación" tone={(s.expectancy ?? 0) >= 0 ? "gain" : "loss"}
+              icon={<IconBolt className="size-4" />} hint="Resultado medio de cada operación">
+              {s.expectancy === null ? "—" : <CountUp value={s.expectancy} signed />}
+            </Kpi>
+
+            <Kpi i={5} label="R promedio" tone="brand" icon={<IconTarget className="size-4" />}
+              hint={`${m.r.count} operaciones con stop. Usa el stop final.`}>
+              {m.r.average === null ? "—" : <CountUp value={m.r.average} suffix=" R" />}
+            </Kpi>
+
+            <Kpi i={6} label="Drawdown máximo" tone="warn" icon={<IconTrendDown className="size-4" />}
+              hint="Mayor caída desde un máximo">
+              <CountUp value={m.maxDrawdown} />
+            </Kpi>
+
+            <Kpi i={7} label="Pérdidas seguidas" tone={s.maxConsecutiveLosses >= 4 ? "loss" : "info"}
+              icon={<IconRepeat className="size-4" />} hint="Racha máxima">
+              <CountUp value={s.maxConsecutiveLosses} decimals={0} />
+            </Kpi>
           </div>
 
-          <section className="mt-8">
-            <h2 className="text-lg font-semibold">Resultado acumulado</h2>
-            <div className="mt-3 rounded-md border border-stone-200 bg-white p-4">
-              <EquityChart data={chartData} />
+          <section className={`${card} fade-up mt-6 p-4 sm:p-5`} style={delay(8)}>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className={h2Class}>Resultado acumulado</h2>
+              <span className={`inline-flex items-center gap-1.5 text-sm font-semibold ${positive ? "text-gain" : "text-loss"}`}>
+                {positive ? <IconTrendUp className="size-4" /> : <IconTrendDown className="size-4" />}
+                {formatMoney(s.netTotal)}
+              </span>
+            </div>
+            <div className="mt-3">
+              <EquityChart data={chartData} positive={positive} />
             </div>
           </section>
 
-          <section className="mt-10">
-            <h2 className="text-lg font-semibold">¿Dónde ganas y dónde pierdes?</h2>
-            <div className="mt-4 grid gap-6 lg:grid-cols-2">
-              <BreakdownTable
-                title="Por par"
-                groups={groupBy(rows, (t) => t.symbol)}
-              />
-              <BreakdownTable
-                title="Por sesión de apertura"
-                groups={groupBy(rows, (t) => sessionOf(t.openedAt))}
-              />
-              <BreakdownTable
-                title="Por cómo te sentías"
-                groups={groupBy(rows, (t) =>
-                  t.emotion ? emotionLabel[t.emotion] ?? t.emotion : "Sin indicar"
-                )}
-              />
-              <BreakdownTable
-                title="¿Seguiste tu plan?"
-                groups={groupBy(rows, (t) =>
-                  t.followedPlan === null ? "Sin evaluar" : t.followedPlan ? "Sí" : "No"
-                )}
-              />
-            </div>
-          </section>
+          <h2 className={`${h2Class} mt-10`}>¿Dónde ganas y dónde pierdes?</h2>
+          <div className="mt-4 grid gap-4 lg:grid-cols-2">
+            <BreakdownCard i={9} title="Por par" groups={groupBy(rows, (t) => t.symbol)} />
+            <BreakdownCard i={10} title="Por sesión de apertura" groups={groupBy(rows, (t) => sessionOf(t.openedAt))} />
+            <BreakdownCard
+              i={11}
+              title="Por cómo te sentías"
+              groups={groupBy(rows, (t) =>
+                t.emotion ? emotionLabel[t.emotion] ?? t.emotion : "Sin indicar"
+              )}
+            />
+            <BreakdownCard
+              i={12}
+              title="¿Seguiste tu plan?"
+              groups={groupBy(rows, (t) =>
+                t.followedPlan === null ? "Sin evaluar" : t.followedPlan ? "Sí" : "No"
+              )}
+            />
+          </div>
         </>
       )}
     </main>

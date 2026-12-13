@@ -2,9 +2,27 @@ import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts } from "@/db/schema";
+import { SubmitButton } from "@/components/submit-button";
+import { IconUpload } from "@/components/icons";
 import { requireUser } from "@/lib/auth";
-import { inputClass, labelClass, primaryButton } from "@/lib/ui";
+import {
+  card,
+  h1Class,
+  inputClass,
+  labelClass,
+  mutedText,
+  noticeError,
+  noticeOk,
+  pageClass,
+  primaryButton,
+} from "@/lib/ui";
 import { importMt5Report } from "./actions";
+
+const steps = [
+  { n: 1, title: "Abre el historial", text: "En MT5, pestaña Historial de la caja de herramientas." },
+  { n: 2, title: "Elige el periodo", text: "Clic derecho, Periodo, y selecciona el rango que quieras." },
+  { n: 3, title: "Guarda el informe", text: "Clic derecho, Informe, y guárdalo como HTML." },
+];
 
 export default async function ImportPage({
   searchParams,
@@ -14,10 +32,7 @@ export default async function ImportPage({
   const user = await requireUser();
   const { error, found, inserted } = await searchParams;
 
-  const myAccounts = await db
-    .select()
-    .from(accounts)
-    .where(eq(accounts.userId, user.id));
+  const myAccounts = await db.select().from(accounts).where(eq(accounts.userId, user.id));
 
   const foundN = Number(found);
   const insertedN = Number(inserted);
@@ -28,44 +43,54 @@ export default async function ImportPage({
     Number.isInteger(insertedN);
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10">
-      <h1 className="text-2xl font-semibold tracking-tight">Importar desde MT5</h1>
-      <p className="mt-1 text-sm text-stone-600">
-        Sube el informe de historial de MetaTrader 5 y se registran tus operaciones
-        cerradas. Si importas el mismo informe dos veces, no se duplican.
-      </p>
+    <main className={`${pageClass} max-w-3xl`}>
+      <div className="fade-up">
+        <h1 className={h1Class}>Importar desde MT5</h1>
+        <p className={`${mutedText} mt-1`}>
+          Sube el informe de historial y se registran tus operaciones cerradas. Si importas el
+          mismo informe dos veces, no se duplican.
+        </p>
+      </div>
 
       {showResult && (
-        <div
-          role="status"
-          className="mt-6 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
-        >
-          Se leyeron {foundN} operaciones: {insertedN} nuevas y {foundN - insertedN} que
-          ya estaban registradas.{" "}
-          <Link href="/trades" className="underline underline-offset-4">
+        <p role="status" className={`${noticeOk} fade-up mt-6`}>
+          Se leyeron {foundN} operaciones: {insertedN} nuevas y {foundN - insertedN} que ya
+          estaban registradas.{" "}
+          <Link href="/trades" className="font-semibold underline underline-offset-4">
             Ver operaciones
           </Link>
-        </div>
+        </p>
       )}
 
-      <section className="mt-8">
-        <h2 className="text-lg font-semibold">Cómo exportar el informe</h2>
-        <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-stone-700">
-          <li>En MT5 abre la pestaña <strong>Historial</strong> de la caja de herramientas.</li>
-          <li>Clic derecho, <strong>Periodo</strong> y elige el rango (por ejemplo, todo el historial).</li>
-          <li>Clic derecho otra vez, <strong>Informe</strong> y guárdalo como <strong>HTML</strong>.</li>
-        </ol>
-      </section>
+      <ol className="mt-6 grid gap-3 sm:grid-cols-3">
+        {steps.map((s, i) => (
+          <li
+            key={s.n}
+            className={`${card} fade-up p-4`}
+            style={{ "--i": i + 1 } as React.CSSProperties}
+          >
+            <span className="grid size-8 place-items-center rounded-full bg-linear-to-br from-brand to-brand-2 text-sm font-bold text-on-brand">
+              {s.n}
+            </span>
+            <p className="mt-3 font-semibold">{s.title}</p>
+            <p className="mt-1 text-sm text-muted">{s.text}</p>
+          </li>
+        ))}
+      </ol>
 
       {myAccounts.length === 0 ? (
-        <p className="mt-8 text-sm text-stone-600">
-          Primero necesitas una cuenta.{" "}
-          <Link href="/accounts" className="underline underline-offset-4">
+        <div className={`${card} fade-up mt-6 p-6`} style={{ "--i": 4 } as React.CSSProperties}>
+          <p className={mutedText}>Primero necesitas una cuenta.</p>
+          <Link href="/accounts" className={`${primaryButton} mt-4`}>
             Crear mi primera cuenta
           </Link>
-        </p>
+        </div>
       ) : (
-        <form action={importMt5Report} className="mt-8 grid gap-4">
+        <form
+          action={importMt5Report}
+          className={`${card} fade-up mt-6 grid gap-5 p-5 sm:p-6`}
+          style={{ "--i": 4 } as React.CSSProperties}
+        >
           <div>
             <label htmlFor="accountId" className={labelClass}>
               Cuenta destino
@@ -91,12 +116,11 @@ export default async function ImportPage({
               placeholder="2"
               className={inputClass}
             />
-            <p className="mt-1 text-xs text-stone-500">
-              El informe usa la hora del servidor del broker, no la tuya. Mira la hora
-              que marca el Observador de mercado de MT5 y compárala con la hora UTC
-              actual: si el servidor va 2 horas por delante, escribe 2. Algunos
-              brokers cambian de desfase en verano; si tu informe abarca ese cambio,
-              algunas operaciones pueden quedar corridas una hora.
+            <p className="mt-1.5 text-xs text-muted">
+              El informe usa la hora del servidor del broker, no la tuya. Mira la hora que marca
+              el Observador de mercado de MT5 y compárala con la hora UTC actual: si el servidor
+              va 2 horas por delante, escribe 2. Algunos brokers cambian de desfase en verano; si
+              tu informe abarca ese cambio, algunas operaciones pueden quedar corridas una hora.
             </p>
           </div>
 
@@ -110,20 +134,21 @@ export default async function ImportPage({
               type="file"
               accept=".html,.htm"
               required
-              className="mt-1 block w-full text-sm file:mr-3 file:rounded-md file:border file:border-stone-300 file:bg-white file:px-3 file:py-1.5 file:text-sm hover:file:bg-stone-100"
+              className="mt-1.5 block w-full rounded-xl border border-dashed border-line bg-surface-2/50 p-3 text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-brand/10 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-brand hover:file:bg-brand/20"
             />
           </div>
 
           {error && (
-            <p role="alert" className="text-sm text-red-700">
+            <p role="alert" className={noticeError}>
               {error}
             </p>
           )}
 
           <div>
-            <button type="submit" className={primaryButton}>
+            <SubmitButton pendingText="Importando..." className={primaryButton}>
+              <IconUpload className="size-4" />
               Importar operaciones
-            </button>
+            </SubmitButton>
           </div>
         </form>
       )}

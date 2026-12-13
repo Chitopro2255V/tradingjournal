@@ -196,3 +196,22 @@ export const aiReviews = pgTable(
   },
   (t) => [index("ai_reviews_user_period_idx").on(t.userId, t.periodStart)]
 );
+
+/* ---------- Uso de la API de IA (control de gasto) ---------- */
+
+// Una fila por intento de revisión. Sirve para aplicar límites por usuario
+// y globales antes de llamar a la API de Claude.
+export const aiUsage = pgTable(
+  "ai_usage",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("ai_usage_created_idx").on(t.createdAt),
+    index("ai_usage_user_created_idx").on(t.userId, t.createdAt),
+  ]
+);

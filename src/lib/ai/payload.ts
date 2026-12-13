@@ -4,7 +4,7 @@ import { closedTrades, netPnl } from "../metrics/pnl";
 import { rMultiple } from "../metrics/rMultiple";
 import { emotionOptions } from "../trade-options";
 
-export const MAX_TRADES = 150; // operaciones que se listan en el mensaje
+export const MAX_TRADES = 100; // operaciones que se listan en el mensaje
 const MAX_TEXT = 400; // caracteres por motivo o nota
 
 export type ReviewTrade = MetricTrade & {

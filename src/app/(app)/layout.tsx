@@ -1,31 +1,48 @@
 import Link from "next/link";
+import { IconLogout } from "@/components/icons";
+import { Logo } from "@/components/logo";
+import { NavLinks } from "@/components/nav-links";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { requireUser } from "@/lib/auth";
+import { signOut } from "./actions";
 
-const links = [
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/trades", label: "Operaciones" },
-  { href: "/accounts", label: "Cuentas" },
-  { href: "/import", label: "Importar" },
-  { href: "/reviews", label: "Revisión IA" },
-  { href: "/plan", label: "Plan" },
-];
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const user = await requireUser();
+  const initial = (user.email ?? "?").charAt(0).toUpperCase();
 
-export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-stone-50 text-stone-900">
-      <nav className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center gap-6 px-4 py-3 text-sm">
-          <span className="font-semibold">Trading Journal</span>
-          {links.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="text-stone-600 hover:text-stone-900"
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-30 border-b border-line bg-surface/75 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2.5 sm:gap-3">
+          <Link href="/dashboard" className="shrink-0" aria-label="Ir al dashboard">
+            <span className="hidden md:inline">
+              <Logo />
+            </span>
+            <span className="md:hidden">
+              <Logo withText={false} />
+            </span>
+          </Link>
+
+          <NavLinks />
+
+          <ThemeToggle />
+
+          <form action={signOut}>
+            <button
+              type="submit"
+              title={`Cerrar sesión (${user.email ?? ""})`}
+              className="flex items-center gap-2 rounded-xl border border-line bg-surface px-2 py-1.5 text-sm font-medium transition hover:border-brand/50 hover:bg-surface-2 active:scale-[0.98]"
             >
-              {link.label}
-            </Link>
-          ))}
+              <span className="grid size-6 place-items-center rounded-full bg-linear-to-br from-brand to-brand-2 text-xs font-bold text-on-brand">
+                {initial}
+              </span>
+              <span className="hidden sm:inline">Salir</span>
+              <IconLogout className="size-4 text-muted" />
+            </button>
+          </form>
         </div>
-      </nav>
+      </header>
+
       {children}
     </div>
   );
