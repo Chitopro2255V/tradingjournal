@@ -8,6 +8,7 @@ import {
   IconSparkles,
   IconSpinner,
   IconTarget,
+  IconTrendUp,
   IconUpload,
   IconWallet,
 } from "./icons";
@@ -17,6 +18,7 @@ const links = [
   { href: "/trades", label: "Operaciones", Icon: IconList },
   { href: "/accounts", label: "Cuentas", Icon: IconWallet },
   { href: "/import", label: "Importar", Icon: IconUpload },
+  { href: "/analysis", label: "Análisis", Icon: IconTrendUp },
   { href: "/reviews", label: "Revisión IA", Icon: IconSparkles },
   { href: "/plan", label: "Plan", Icon: IconTarget },
 ];

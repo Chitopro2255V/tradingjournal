@@ -80,9 +80,9 @@ export async function requestReview(formData: FormData) {
 
   // Control de gasto: se reserva el intento y luego se cuenta. Si dos solicitudes
   // llegan a la vez, ambas ven el conteo completo y la que sobra se rechaza.
-  const reservationId = await reserveUsage(user.id);
-  const usage = await readUsage(user.id, reservationId);
-  const decision = checkLimits(limits, usage, new Date());
+  const reservationId = await reserveUsage(user.id, "review");
+  const usage = await readUsage(user.id, "review", reservationId);
+  const decision = checkLimits(limits, usage, new Date(), "review");
   if (!decision.ok) {
     await releaseUsage(reservationId);
     redirectWithError("/reviews", decision.message);

@@ -12,6 +12,7 @@ const now = new Date("2026-12-13T12:00:00Z");
 const L: AiLimits = {
   enabled: true,
   userDaily: 3,
+  analysisUserDaily: 5,
   globalDaily: 20,
   globalMonthly: 200,
   cooldownSeconds: 45,
@@ -39,8 +40,9 @@ describe("parseLimits", () => {
         AI_LIMIT_GLOBAL_DAILY: "40",
         AI_LIMIT_GLOBAL_MONTHLY: "500",
         AI_COOLDOWN_SECONDS: "10",
+        AI_LIMIT_ANALYSIS_DAILY: "8",
       })
-    ).toMatchObject({ userDaily: 5, globalDaily: 40, globalMonthly: 500, cooldownSeconds: 10 });
+    ).toMatchObject({ userDaily: 5, analysisUserDaily: 8, globalDaily: 40, globalMonthly: 500, cooldownSeconds: 10 });
   });
 
   it("ignora valores inválidos o negativos y usa el valor por defecto", () => {
@@ -120,5 +122,32 @@ describe("remainingToday", () => {
     expect(remainingToday(L, 1)).toBe(2);
     expect(remainingToday(L, 3)).toBe(0);
     expect(remainingToday(L, 10)).toBe(0);
+  });
+});
+
+describe("límites por tipo de uso", () => {
+  it("los análisis tienen su propio límite diario por usuario", () => {
+    expect(checkLimits(L, usage({ userDay: 5 }), now, "analysis").ok).toBe(true);
+    expect(checkLimits(L, usage({ userDay: 6 }), now, "analysis")).toMatchObject({ ok: false, reason: "user_daily" });
+    // el mismo conteo sí supera el límite de las revisiones (3)
+    expect(checkLimits(L, usage({ userDay: 5 }), now, "review")).toMatchObject({ ok: false, reason: "user_daily" });
+  });
+
+  it("el mensaje nombra el tipo de uso", () => {
+    const a = checkLimits(L, usage({ userDay: 6 }), now, "analysis");
+    const r = checkLimits(L, usage({ userDay: 4 }), now, "review");
+    if (!a.ok) expect(a.message).toContain("análisis");
+    if (!r.ok) expect(r.message).toContain("revisiones");
+  });
+
+  it("los límites globales aplican igual a cualquier tipo", () => {
+    expect(checkLimits(L, usage({ globalDay: 21 }), now, "analysis")).toMatchObject({ reason: "global_daily" });
+    expect(checkLimits(L, usage({ globalMonth: 201 }), now, "analysis")).toMatchObject({ reason: "global_monthly" });
+  });
+
+  it("remainingToday usa el límite del tipo pedido", () => {
+    expect(remainingToday(L, 1, "analysis")).toBe(4);
+    expect(remainingToday(L, 1, "review")).toBe(2);
+    expect(remainingToday(L, 1)).toBe(2);
   });
 });

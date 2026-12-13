@@ -15,6 +15,13 @@
       "when": 1797139061680,
       "tag": "0001_modern_blue_blade",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797200079935,
+      "tag": "0002_chubby_fixer",
+      "breakpoints": true
     }
   ]
 }

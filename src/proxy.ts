@@ -52,5 +52,5 @@ function redirectTo(path: string, request: NextRequest, source: NextResponse) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/trades/:path*", "/accounts/:path*", "/import/:path*", "/reviews/:path*", "/plan/:path*", "/login"],
+  matcher: ["/dashboard/:path*", "/trades/:path*", "/accounts/:path*", "/import/:path*", "/reviews/:path*", "/analysis/:path*", "/plan/:path*", "/login"],
 };

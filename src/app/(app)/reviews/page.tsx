@@ -53,10 +53,10 @@ export default async function ReviewsPage({
       .where(eq(aiReviews.userId, user.id))
       .orderBy(desc(aiReviews.createdAt))
       .limit(10),
-    readUsage(user.id),
+    readUsage(user.id, "review"),
   ]);
 
-  const remaining = remainingToday(limits, usage.userDay);
+  const remaining = remainingToday(limits, usage.userDay, "review");
 
   return (
     <main className={`${pageClass} max-w-3xl`}>

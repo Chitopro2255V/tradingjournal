@@ -1,12 +1,17 @@
 import { and, count, eq, gte, max, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { aiUsage } from "@/db/schema";
-import type { UsageSnapshot } from "./limits";
+import type { UsageKind, UsageSnapshot } from "./limits";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// Lee el uso actual. Si se pasa selfId, ese intento no cuenta como "anterior".
-export async function readUsage(userId: string, selfId?: string): Promise<UsageSnapshot> {
+// Lee el uso actual. userDay cuenta solo el tipo pedido; los globales cuentan todos
+// los tipos juntos. Si se pasa selfId, ese intento no cuenta como "anterior".
+export async function readUsage(
+  userId: string,
+  kind: UsageKind,
+  selfId?: string
+): Promise<UsageSnapshot> {
   const now = Date.now();
   const since24h = new Date(now - DAY_MS);
   const since30d = new Date(now - 30 * DAY_MS);
@@ -15,7 +20,9 @@ export async function readUsage(userId: string, selfId?: string): Promise<UsageS
     db
       .select({ value: count() })
       .from(aiUsage)
-      .where(and(eq(aiUsage.userId, userId), gte(aiUsage.createdAt, since24h))),
+      .where(
+        and(eq(aiUsage.userId, userId), eq(aiUsage.kind, kind), gte(aiUsage.createdAt, since24h))
+      ),
     db.select({ value: count() }).from(aiUsage).where(gte(aiUsage.createdAt, since24h)),
     db.select({ value: count() }).from(aiUsage).where(gte(aiUsage.createdAt, since30d)),
     db
@@ -38,8 +45,8 @@ export async function readUsage(userId: string, selfId?: string): Promise<UsageS
 
 // Reserva el intento ANTES de llamar a la API. Así dos solicitudes simultáneas
 // no pueden colarse por debajo del límite.
-export async function reserveUsage(userId: string): Promise<string> {
-  const [row] = await db.insert(aiUsage).values({ userId }).returning({ id: aiUsage.id });
+export async function reserveUsage(userId: string, kind: UsageKind): Promise<string> {
+  const [row] = await db.insert(aiUsage).values({ userId, kind }).returning({ id: aiUsage.id });
   return row.id;
 }
 

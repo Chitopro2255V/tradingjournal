@@ -206,6 +206,7 @@ export const aiUsage = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id").notNull(),
+    kind: text("kind").notNull().default("review"), // "review" o "analysis"
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -213,5 +214,34 @@ export const aiUsage = pgTable(
   (t) => [
     index("ai_usage_created_idx").on(t.createdAt),
     index("ai_usage_user_created_idx").on(t.userId, t.createdAt),
+  ]
+);
+
+/* ---------- Análisis de mercado con IA ---------- */
+
+// Los análisis se comparten entre usuarios: no contienen datos personales, y un mismo
+// análisis se reutiliza un rato para no repetir la llamada a la IA.
+// Guarda lo necesario para medir después si el análisis acertó (sesgo, precio y vela de referencia).
+export const marketAnalyses = pgTable(
+  "market_analyses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(), // quién lo generó, solo para auditoría
+    symbol: text("symbol").notNull(), // "EURUSD" | "XAUUSD"
+    interval: text("interval").notNull(), // "1h" | "4h" | "1day"
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    lastCandleAt: timestamp("last_candle_at", { withTimezone: true }).notNull(),
+    lastPrice: numeric("last_price", { precision: 14, scale: 5 }).notNull(),
+    atr: numeric("atr", { precision: 14, scale: 5 }),
+    bias: text("bias").notNull(), // "alcista" | "bajista" | "neutral"
+    stale: boolean("stale").notNull().default(false),
+    result: jsonb("result").notNull(),
+    model: text("model").notNull(),
+  },
+  (t) => [
+    index("market_analyses_pair_created_idx").on(t.symbol, t.interval, t.createdAt),
+    index("market_analyses_created_idx").on(t.createdAt),
   ]
 );
