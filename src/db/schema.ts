@@ -245,3 +245,45 @@ export const marketAnalyses = pgTable(
     index("market_analyses_created_idx").on(t.createdAt),
   ]
 );
+
+/* ---------- Chat sobre un análisis ---------- */
+
+// Una conversación por usuario y por análisis. Se guarda para poder retomarla.
+export const chatThreads = pgTable(
+  "chat_threads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    analysisId: uuid("analysis_id")
+      .notNull()
+      .references(() => marketAnalyses.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("chat_threads_user_updated_idx").on(t.userId, t.updatedAt),
+    uniqueIndex("chat_threads_user_analysis_uq").on(t.userId, t.analysisId),
+  ]
+);
+
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => chatThreads.id, { onDelete: "cascade" }),
+    role: text("role").notNull(), // "user" | "assistant"
+    content: text("content").notNull(),
+    model: text("model"), // solo en las respuestas de la IA
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("chat_messages_thread_created_idx").on(t.threadId, t.createdAt)]
+);

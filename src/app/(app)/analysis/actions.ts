@@ -16,6 +16,7 @@ import { requireUserStrict } from "@/lib/auth";
 import { redirectWithError } from "@/lib/form";
 import { summarizeTechnicals } from "@/lib/market/technicals";
 import { fetchCandles, isStale, MarketDataError } from "@/lib/market/twelvedata";
+import { appendQuery } from "@/lib/url";
 
 // Solo se aceptan estos valores: nada de símbolos arbitrarios que gasten créditos de datos.
 const requestSchema = z.object({
@@ -31,10 +32,12 @@ export async function requestAnalysis(formData: FormData) {
     redirectWithError("/analysis", "Elige un par y una temporalidad válidos");
   }
   const { symbol, interval } = parsed.data;
+  // Todas las redirecciones conservan el par y la temporalidad que el usuario estaba viendo.
+  const here = appendQuery("/analysis", { symbol, interval });
 
   const limits = parseLimits(process.env);
   if (!limits.enabled) {
-    redirectWithError("/analysis", "Las funciones de IA están desactivadas temporalmente.");
+    redirectWithError(here, "Las funciones de IA están desactivadas temporalmente.");
   }
 
   // 1) Si ya hay un análisis reciente de este par, se reutiliza: sin gasto y sin gastar cupo.
@@ -45,7 +48,7 @@ export async function requestAnalysis(formData: FormData) {
     .orderBy(desc(marketAnalyses.createdAt))
     .limit(1);
   if (recent && isReusable(recent.createdAt, interval, new Date())) {
-    redirect("/analysis?ok=reused");
+    redirect(appendQuery(here, { ok: "reused" }));
   }
 
   // 2) Control de gasto: se reserva el intento y luego se cuenta.
@@ -54,7 +57,7 @@ export async function requestAnalysis(formData: FormData) {
   const decision = checkLimits(limits, usage, new Date(), "analysis");
   if (!decision.ok) {
     await releaseUsage(reservationId);
-    redirectWithError("/analysis", decision.message);
+    redirectWithError(here, decision.message);
   }
 
   // 3) Datos de mercado. Si fallan, no se llegó a gastar IA: se devuelve el cupo.
@@ -64,7 +67,7 @@ export async function requestAnalysis(formData: FormData) {
   } catch (error) {
     await releaseUsage(reservationId);
     redirectWithError(
-      "/analysis",
+      here,
       error instanceof MarketDataError
         ? error.message
         : "No se pudieron obtener los datos de mercado."
@@ -90,7 +93,7 @@ export async function requestAnalysis(formData: FormData) {
     const billable = error instanceof AiError && error.billable;
     if (!billable) await releaseUsage(reservationId);
     redirectWithError(
-      "/analysis",
+      here,
       error instanceof AiError ? error.message : "No se pudo generar el análisis."
     );
   }
@@ -116,5 +119,5 @@ export async function requestAnalysis(formData: FormData) {
   });
 
   revalidatePath("/analysis");
-  redirect("/analysis?ok=new");
+  redirect(appendQuery(here, { ok: "new" }));
 }

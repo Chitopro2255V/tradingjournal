@@ -1,12 +1,13 @@
-import { and, count, eq, gte, max, ne } from "drizzle-orm";
+import { and, count, eq, gte, inArray, max, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { aiUsage } from "@/db/schema";
-import type { UsageKind, UsageSnapshot } from "./limits";
+import { budgetKinds, type UsageKind, type UsageSnapshot } from "./limits";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// Lee el uso actual. userDay cuenta solo el tipo pedido; los globales cuentan todos
-// los tipos juntos. Si se pasa selfId, ese intento no cuenta como "anterior".
+// Lee el uso actual. userDay cuenta solo el tipo pedido; los globales y la espera
+// miden todo el grupo de presupuesto (revisiones+análisis, o chat por separado).
+// Si se pasa selfId, ese intento no cuenta como "anterior".
 export async function readUsage(
   userId: string,
   kind: UsageKind,
@@ -15,6 +16,7 @@ export async function readUsage(
   const now = Date.now();
   const since24h = new Date(now - DAY_MS);
   const since30d = new Date(now - 30 * DAY_MS);
+  const group = budgetKinds(kind);
 
   const [userDay, globalDay, globalMonth, prev] = await Promise.all([
     db
@@ -23,15 +25,23 @@ export async function readUsage(
       .where(
         and(eq(aiUsage.userId, userId), eq(aiUsage.kind, kind), gte(aiUsage.createdAt, since24h))
       ),
-    db.select({ value: count() }).from(aiUsage).where(gte(aiUsage.createdAt, since24h)),
-    db.select({ value: count() }).from(aiUsage).where(gte(aiUsage.createdAt, since30d)),
+    db
+      .select({ value: count() })
+      .from(aiUsage)
+      .where(and(inArray(aiUsage.kind, group), gte(aiUsage.createdAt, since24h))),
+    db
+      .select({ value: count() })
+      .from(aiUsage)
+      .where(and(inArray(aiUsage.kind, group), gte(aiUsage.createdAt, since30d))),
     db
       .select({ at: max(aiUsage.createdAt) })
       .from(aiUsage)
       .where(
-        selfId
-          ? and(eq(aiUsage.userId, userId), ne(aiUsage.id, selfId))
-          : eq(aiUsage.userId, userId)
+        and(
+          eq(aiUsage.userId, userId),
+          inArray(aiUsage.kind, group),
+          selfId ? ne(aiUsage.id, selfId) : undefined
+        )
       ),
   ]);
 

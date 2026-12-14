@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   DEFAULT_LIMITS,
+  budgetKinds,
   checkLimits,
   parseLimits,
   remainingToday,
@@ -13,9 +14,13 @@ const L: AiLimits = {
   enabled: true,
   userDaily: 3,
   analysisUserDaily: 5,
+  chatUserDaily: 15,
   globalDaily: 20,
   globalMonthly: 200,
+  chatGlobalDaily: 100,
+  chatGlobalMonthly: 1000,
   cooldownSeconds: 45,
+  chatCooldownSeconds: 3,
 };
 
 const usage = (p: Partial<UsageSnapshot> = {}): UsageSnapshot => ({
@@ -149,5 +154,61 @@ describe("límites por tipo de uso", () => {
     expect(remainingToday(L, 1, "analysis")).toBe(4);
     expect(remainingToday(L, 1, "review")).toBe(2);
     expect(remainingToday(L, 1)).toBe(2);
+  });
+});
+
+describe("chat", () => {
+  it("tiene su propio límite diario por usuario", () => {
+    expect(checkLimits(L, usage({ userDay: 15 }), now, "chat").ok).toBe(true);
+    expect(checkLimits(L, usage({ userDay: 16 }), now, "chat")).toMatchObject({ ok: false, reason: "user_daily" });
+  });
+
+  it("su presupuesto global es independiente del de revisiones y análisis", () => {
+    // 50 llamadas globales: bloquea revisiones (tope 20) pero no el chat (tope 100)
+    expect(checkLimits(L, usage({ globalDay: 50 }), now, "review")).toMatchObject({ reason: "global_daily" });
+    expect(checkLimits(L, usage({ globalDay: 50 }), now, "chat").ok).toBe(true);
+    expect(checkLimits(L, usage({ globalDay: 101 }), now, "chat")).toMatchObject({ reason: "global_daily" });
+    expect(checkLimits(L, usage({ globalMonth: 1001 }), now, "chat")).toMatchObject({ reason: "global_monthly" });
+  });
+
+  it("la espera del chat es corta, la de los análisis es larga", () => {
+    const prev = new Date(now.getTime() - 10_000);
+    expect(checkLimits(L, usage({ userPrevAt: prev }), now, "chat").ok).toBe(true);
+    expect(checkLimits(L, usage({ userPrevAt: prev }), now, "analysis")).toMatchObject({ reason: "cooldown" });
+    const justNow = new Date(now.getTime() - 1_000);
+    expect(checkLimits(L, usage({ userPrevAt: justNow }), now, "chat")).toMatchObject({ reason: "cooldown" });
+  });
+
+  it("el mensaje nombra el tipo de uso", () => {
+    const d = checkLimits(L, usage({ userDay: 16 }), now, "chat");
+    if (!d.ok) expect(d.message).toContain("mensajes de chat");
+    const g = checkLimits(L, usage({ globalDay: 101 }), now, "chat");
+    if (!g.ok) expect(g.message).toContain("chat");
+  });
+
+  it("el apagado general también apaga el chat", () => {
+    expect(checkLimits({ ...L, enabled: false }, usage(), now, "chat")).toMatchObject({ reason: "disabled" });
+  });
+
+  it("remainingToday sabe cuántos mensajes quedan", () => {
+    expect(remainingToday(L, 3, "chat")).toBe(12);
+  });
+
+  it("budgetKinds agrupa revisiones con análisis y deja el chat aparte", () => {
+    expect(budgetKinds("review")).toEqual(["review", "analysis"]);
+    expect(budgetKinds("analysis")).toEqual(["review", "analysis"]);
+    expect(budgetKinds("chat")).toEqual(["chat"]);
+  });
+
+  it("las variables de entorno controlan los límites del chat", () => {
+    expect(
+      parseLimits({
+        AI_LIMIT_CHAT_DAILY: "30",
+        AI_LIMIT_CHAT_GLOBAL_DAILY: "200",
+        AI_LIMIT_CHAT_GLOBAL_MONTHLY: "2000",
+        AI_CHAT_COOLDOWN_SECONDS: "1",
+      })
+    ).toMatchObject({ chatUserDaily: 30, chatGlobalDaily: 200, chatGlobalMonthly: 2000, chatCooldownSeconds: 1 });
+    expect(DEFAULT_LIMITS.chatUserDaily).toBe(15);
   });
 });

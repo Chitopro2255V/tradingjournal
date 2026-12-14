@@ -13,12 +13,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/75 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-2.5 sm:gap-3">
+        <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 py-2.5 sm:gap-3">
           <Link href="/dashboard" className="shrink-0" aria-label="Ir al dashboard">
-            <span className="hidden md:inline">
+            <span className="hidden xl:inline">
               <Logo />
             </span>
-            <span className="md:hidden">
+            <span className="xl:hidden">
               <Logo withText={false} />
             </span>
           </Link>
@@ -36,7 +36,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <span className="grid size-6 place-items-center rounded-full bg-linear-to-br from-brand to-brand-2 text-xs font-bold text-on-brand">
                 {initial}
               </span>
-              <span className="hidden sm:inline">Salir</span>
+              <span className="hidden xl:inline">Salir</span>
               <IconLogout className="size-4 text-muted" />
             </button>
           </form>
