@@ -1,8 +1,9 @@
+import Link from "next/link";
 import type { marketAnalyses } from "@/db/schema";
 import type { StoredAnalysis } from "@/lib/ai/analysis-schema";
 import { formatDateTime } from "@/lib/format";
 import { INTERVALS, SYMBOLS, type IntervalId, type SymbolId } from "@/lib/market/types";
-import { badge, card, primaryButton } from "@/lib/ui";
+import { badge, card, secondaryButton } from "@/lib/ui";
 import { IconChat } from "./icons";
 
 export type AnalysisRow = typeof marketAnalyses.$inferSelect;
@@ -14,12 +15,12 @@ export function AnalysisCard({
   row,
   open = false,
   index = 0,
-  startChat,
+  chatHref,
 }: {
   row: AnalysisRow;
   open?: boolean;
   index?: number;
-  startChat?: (formData: FormData) => Promise<void>;
+  chatHref?: string; // enlace para ver este análisis con el gráfico y el chat
 }) {
   const a = row.result as StoredAnalysis;
   const symbol = SYMBOLS[row.symbol as SymbolId];
@@ -129,14 +130,11 @@ export function AnalysisCard({
             Datos hasta {formatDateTime(row.lastCandleAt)}. Generado con {row.model}. Análisis
             automático con fines educativos: no es asesoría financiera y puede equivocarse.
           </p>
-          {startChat && (
-            <form action={startChat}>
-              <input type="hidden" name="analysisId" value={row.id} />
-              <button type="submit" className={primaryButton}>
-                <IconChat className="size-4" />
-                Conversar sobre este análisis
-              </button>
-            </form>
+          {chatHref && (
+            <Link href={chatHref} className={secondaryButton}>
+              <IconChat className="size-4" />
+              Ver con gráfico y chat
+            </Link>
           )}
         </div>
       </div>

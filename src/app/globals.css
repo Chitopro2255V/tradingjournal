@@ -135,3 +135,12 @@ body::before {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ---------- Gráfico en pantalla completa ---------- */
+.chart-shell:fullscreen {
+  padding: 0.75rem;
+  background: var(--bg);
+}
+.chart-shell:fullscreen .tradingview-widget-container {
+  height: 100% !important;
+}

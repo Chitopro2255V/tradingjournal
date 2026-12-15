@@ -12,49 +12,18 @@ import {
   MAX_THREAD_MESSAGES,
   buildChatContext,
   buildChatSystem,
+  buildThreadTitle,
   trimHistory,
 } from "@/lib/ai/chat-prompts";
 import { AiError, callText } from "@/lib/ai/claude";
 import { checkLimits, parseLimits } from "@/lib/ai/limits";
 import { readUsage, releaseUsage, reserveUsage } from "@/lib/ai/usage";
 import { requireUserStrict } from "@/lib/auth";
-import { redirectWithError } from "@/lib/form";
-import { INTERVALS, SYMBOLS } from "@/lib/market/types";
+import { appendQuery } from "@/lib/url";
 
-export type ChatResult = { ok: true; reply: string } | { ok: false; error: string };
-
-// Abre la conversación del usuario sobre un análisis; si ya existe, la retoma.
-export async function startChat(formData: FormData) {
-  const user = await requireUserStrict();
-
-  const id = z.string().uuid().safeParse(formData.get("analysisId"));
-  if (!id.success) redirectWithError("/analysis", "Análisis no válido");
-
-  const [analysis] = await db.select().from(marketAnalyses).where(eq(marketAnalyses.id, id.data));
-  if (!analysis) redirectWithError("/analysis", "Ese análisis ya no existe");
-
-  const [existing] = await db
-    .select({ id: chatThreads.id })
-    .from(chatThreads)
-    .where(and(eq(chatThreads.userId, user.id), eq(chatThreads.analysisId, analysis.id)))
-    .limit(1);
-  if (existing) redirect(`/analysis/chat/${existing.id}`);
-
-  const symbol = SYMBOLS[analysis.symbol as keyof typeof SYMBOLS]?.label ?? analysis.symbol;
-  const interval = INTERVALS[analysis.interval as keyof typeof INTERVALS]?.label ?? analysis.interval;
-  const when = analysis.createdAt.toISOString().slice(0, 16).replace("T", " ");
-
-  const [created] = await db
-    .insert(chatThreads)
-    .values({
-      userId: user.id,
-      analysisId: analysis.id,
-      title: `${symbol} · ${interval} · ${when} UTC`,
-    })
-    .returning({ id: chatThreads.id });
-
-  redirect(`/analysis/chat/${created.id}`);
-}
+export type ChatResult =
+  | { ok: true; reply: string; threadId: string }
+  | { ok: false; error: string };
 
 export async function deleteChat(formData: FormData) {
   const user = await requireUserStrict();
@@ -62,17 +31,30 @@ export async function deleteChat(formData: FormData) {
   const id = z.string().uuid().safeParse(formData.get("threadId"));
   if (!id.success) redirect("/analysis");
 
+  const [row] = await db
+    .select({ analysis: marketAnalyses })
+    .from(chatThreads)
+    .innerJoin(marketAnalyses, eq(chatThreads.analysisId, marketAnalyses.id))
+    .where(and(eq(chatThreads.id, id.data), eq(chatThreads.userId, user.id)));
+  if (!row) redirect("/analysis");
+
   // Los mensajes se borran solos (cascade). Solo se borra si la conversación es del usuario.
   await db
     .delete(chatThreads)
     .where(and(eq(chatThreads.id, id.data), eq(chatThreads.userId, user.id)));
 
   revalidatePath("/analysis");
-  redirect("/analysis");
+  redirect(
+    appendQuery("/analysis", {
+      symbol: row.analysis.symbol,
+      interval: row.analysis.interval,
+      analysis: row.analysis.id,
+    })
+  );
 }
 
 const messageSchema = z.object({
-  threadId: z.string().uuid(),
+  analysisId: z.string().uuid(),
   text: z
     .string()
     .trim()
@@ -80,12 +62,12 @@ const messageSchema = z.object({
     .max(MAX_MESSAGE_CHARS, `El mensaje es demasiado largo (máximo ${MAX_MESSAGE_CHARS} caracteres)`),
 });
 
-// Envía un mensaje, guarda la pregunta y la respuesta, y devuelve la respuesta.
-// Devuelve el resultado en lugar de redirigir, para que el chat se actualice sin recargar.
-export async function sendChatMessage(threadId: string, text: string): Promise<ChatResult> {
+// Envía un mensaje sobre un análisis, guarda la pregunta y la respuesta, y devuelve la respuesta.
+// La conversación se crea con el primer mensaje; no quedan conversaciones vacías.
+export async function sendChatMessage(analysisId: string, text: string): Promise<ChatResult> {
   const user = await requireUserStrict();
 
-  const parsed = messageSchema.safeParse({ threadId, text });
+  const parsed = messageSchema.safeParse({ analysisId, text });
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Mensaje no válido" };
   }
@@ -95,24 +77,31 @@ export async function sendChatMessage(threadId: string, text: string): Promise<C
     return { ok: false, error: "Las funciones de IA están desactivadas temporalmente." };
   }
 
-  // Seguridad: la conversación debe ser del usuario con sesión.
-  const [row] = await db
-    .select({ thread: chatThreads, analysis: marketAnalyses })
-    .from(chatThreads)
-    .innerJoin(marketAnalyses, eq(chatThreads.analysisId, marketAnalyses.id))
-    .where(and(eq(chatThreads.id, parsed.data.threadId), eq(chatThreads.userId, user.id)));
-  if (!row) return { ok: false, error: "Esa conversación no existe." };
+  const [analysis] = await db
+    .select()
+    .from(marketAnalyses)
+    .where(eq(marketAnalyses.id, parsed.data.analysisId));
+  if (!analysis) return { ok: false, error: "Ese análisis ya no existe." };
 
-  const history = await db
-    .select({ role: chatMessages.role, content: chatMessages.content })
-    .from(chatMessages)
-    .where(eq(chatMessages.threadId, row.thread.id))
-    .orderBy(asc(chatMessages.createdAt));
+  // Seguridad: solo se retoma una conversación propia, nunca la de otro usuario.
+  const [existing] = await db
+    .select()
+    .from(chatThreads)
+    .where(and(eq(chatThreads.userId, user.id), eq(chatThreads.analysisId, analysis.id)))
+    .limit(1);
+
+  const history = existing
+    ? await db
+        .select({ role: chatMessages.role, content: chatMessages.content })
+        .from(chatMessages)
+        .where(eq(chatMessages.threadId, existing.id))
+        .orderBy(asc(chatMessages.createdAt))
+    : [];
 
   if (history.length >= MAX_THREAD_MESSAGES) {
     return {
       ok: false,
-      error: "Esta conversación llegó a su límite de mensajes. Abre una nueva desde el análisis.",
+      error: "Esta conversación llegó a su límite de mensajes. Borra la conversación para empezar otra.",
     };
   }
 
@@ -134,17 +123,16 @@ export async function sendChatMessage(threadId: string, text: string): Promise<C
     { role: "user" as const, content: parsed.data.text },
   ]);
 
-  const a = row.analysis;
   const system = buildChatSystem(
     buildChatContext({
-      symbol: a.symbol,
-      interval: a.interval,
-      createdAt: a.createdAt,
-      lastCandleAt: a.lastCandleAt,
-      lastPrice: a.lastPrice,
-      atr: a.atr,
-      stale: a.stale,
-      result: a.result as StoredAnalysis,
+      symbol: analysis.symbol,
+      interval: analysis.interval,
+      createdAt: analysis.createdAt,
+      lastCandleAt: analysis.lastCandleAt,
+      lastPrice: analysis.lastPrice,
+      atr: analysis.atr,
+      stale: analysis.stale,
+      result: analysis.result as StoredAnalysis,
     })
   );
 
@@ -161,20 +149,45 @@ export async function sendChatMessage(threadId: string, text: string): Promise<C
     };
   }
 
+  // Con la primera respuesta lograda se crea la conversación.
+  let threadId = existing?.id;
+  if (!threadId) {
+    const [created] = await db
+      .insert(chatThreads)
+      .values({
+        userId: user.id,
+        analysisId: analysis.id,
+        title: buildThreadTitle(analysis.symbol, analysis.interval, analysis.createdAt),
+      })
+      .onConflictDoNothing({ target: [chatThreads.userId, chatThreads.analysisId] })
+      .returning({ id: chatThreads.id });
+
+    if (created) {
+      threadId = created.id;
+    } else {
+      // Otra solicitud la creó justo antes: se usa esa.
+      const [again] = await db
+        .select({ id: chatThreads.id })
+        .from(chatThreads)
+        .where(and(eq(chatThreads.userId, user.id), eq(chatThreads.analysisId, analysis.id)))
+        .limit(1);
+      threadId = again?.id;
+    }
+  }
+  if (!threadId) return { ok: false, error: "No se pudo guardar la conversación." };
+
   await db.insert(chatMessages).values([
-    { threadId: row.thread.id, role: "user", content: parsed.data.text, createdAt: askedAt },
+    { threadId, role: "user", content: parsed.data.text, createdAt: askedAt },
     {
-      threadId: row.thread.id,
+      threadId,
       role: "assistant",
       content: reply.text,
       model: reply.model,
       createdAt: new Date(Math.max(Date.now(), askedAt.getTime() + 1)),
     },
   ]);
-  await db
-    .update(chatThreads)
-    .set({ updatedAt: new Date() })
-    .where(eq(chatThreads.id, row.thread.id));
+  await db.update(chatThreads).set({ updatedAt: new Date() }).where(eq(chatThreads.id, threadId));
 
-  return { ok: true, reply: reply.text };
+  revalidatePath("/analysis");
+  return { ok: true, reply: reply.text, threadId };
 }

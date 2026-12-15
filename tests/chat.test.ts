@@ -4,6 +4,7 @@ import {
   HISTORY_WINDOW,
   buildChatContext,
   buildChatSystem,
+  buildThreadTitle,
   trimHistory,
   type ChatTurn,
 } from "../src/lib/ai/chat-prompts";
@@ -146,5 +147,16 @@ describe("appendQuery", () => {
 
   it("sustituye un parámetro repetido en lugar de duplicarlo", () => {
     expect(appendQuery("/a?ok=old", { ok: "new" })).toBe("/a?ok=new");
+  });
+});
+
+describe("buildThreadTitle", () => {
+  const at = new Date("2026-12-14T08:00:00Z");
+  it("combina par, temporalidad y fecha", () => {
+    expect(buildThreadTitle("EURUSD", "1h", at)).toBe("EUR/USD · 1 hora · 2026-12-14 08:00 UTC");
+    expect(buildThreadTitle("XAUUSD", "1day", at)).toBe("XAU/USD (oro) · 1 día · 2026-12-14 08:00 UTC");
+  });
+  it("con valores desconocidos usa el texto tal cual, sin romperse", () => {
+    expect(buildThreadTitle("XYZ", "5m", at)).toBe("XYZ · 5m · 2026-12-14 08:00 UTC");
   });
 });

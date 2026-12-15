@@ -87,3 +87,10 @@ export function trimHistory(messages: ChatTurn[], max: number = HISTORY_WINDOW):
   const firstUser = recent.findIndex((m) => m.role === "user");
   return firstUser === -1 ? [] : recent.slice(firstUser);
 }
+
+// Título de la conversación, por ejemplo "EUR/USD · 1 hora · 2026-12-14 08:00 UTC".
+export function buildThreadTitle(symbol: string, interval: string, createdAt: Date): string {
+  const label = SYMBOLS[symbol as keyof typeof SYMBOLS]?.label ?? symbol;
+  const frame = INTERVALS[interval as keyof typeof INTERVALS]?.label ?? interval;
+  return `${label} · ${frame} · ${utc(createdAt)} UTC`;
+}
