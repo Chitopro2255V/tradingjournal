@@ -6,3 +6,8 @@ export function appendQuery(path: string, params: Record<string, string>): strin
   const text = query.toString();
   return text ? `${base}?${text}` : base;
 }
+
+// Enlace a una conversación del chat (o a una nueva, con chat = "new") sobre un gráfico.
+export function chatUrl(symbol: string, interval: string, chat: string): string {
+  return appendQuery("/analysis", { symbol, interval, chat });
+}

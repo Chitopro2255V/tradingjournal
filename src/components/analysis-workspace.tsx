@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { IntervalId, SymbolId } from "@/lib/market/types";
 import { secondaryButton } from "@/lib/ui";
-import { ChatPanel, type ChatMessage } from "./chat-panel";
+import { ChatPanel, type ChatMessage, type ThreadItem } from "./chat-panel";
 import { IconChat, IconExpand, IconFullscreen } from "./icons";
 import { MarketChart } from "./market-chart";
 import { MarketSelect } from "./market-select";
@@ -18,8 +18,8 @@ const active = "!border-brand/60 !bg-brand/10 !text-brand";
 export function AnalysisWorkspace({
   symbol,
   interval,
-  analysis,
-  threadId,
+  threads,
+  activeThreadId,
   initialMessages,
   chatRequested,
   remaining,
@@ -28,10 +28,10 @@ export function AnalysisWorkspace({
 }: {
   symbol: SymbolId;
   interval: IntervalId;
-  analysis: { id: string; label: string } | null;
-  threadId: string | null;
+  threads: ThreadItem[];
+  activeThreadId: string | null;
   initialMessages: ChatMessage[];
-  chatRequested: boolean;
+  chatRequested: boolean; // la URL trae ?chat=... (una conversación o "new")
   remaining: number;
   enabled: boolean;
   toolbar: ReactNode;
@@ -40,7 +40,7 @@ export function AnalysisWorkspace({
   const [wide, setWide] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
 
-  // Si se llega con ?chat=1 (por ejemplo desde "Mis conversaciones") el chat se abre.
+  // Si se llega con ?chat=... (por ejemplo desde la lista de conversaciones) el chat se abre.
   const [seenRequest, setSeenRequest] = useState(chatRequested);
   if (chatRequested !== seenRequest) {
     setSeenRequest(chatRequested);
@@ -88,19 +88,18 @@ export function AnalysisWorkspace({
         </div>
       </div>
 
-      <div
-        className={`mt-4 grid gap-4 ${chatOpen ? "lg:grid-cols-[minmax(0,1fr)_400px]" : ""}`}
-      >
+      <div className={`mt-4 grid gap-4 ${chatOpen ? "lg:grid-cols-[minmax(0,1fr)_600px]" : ""}`}>
         <div ref={shellRef} className="chart-shell min-w-0">
           <MarketChart symbol={symbol} interval={interval} className={size} />
         </div>
 
         {chatOpen && (
           <ChatPanel
-            key={analysis?.id ?? "sin-analisis"}
-            analysisId={analysis?.id ?? null}
-            threadId={threadId}
-            label={analysis?.label ?? "Sin análisis"}
+            key={activeThreadId ?? "nueva"}
+            symbol={symbol}
+            interval={interval}
+            threadId={activeThreadId}
+            threads={threads}
             initialMessages={initialMessages}
             remaining={remaining}
             enabled={enabled}

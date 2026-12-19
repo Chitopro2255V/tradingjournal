@@ -76,7 +76,12 @@ export function isStale(lastTime: Date, interval: IntervalId, now: Date): boolea
 // Así varios usuarios pidiendo lo mismo no gastan créditos del proveedor.
 const memory = new Map<string, { at: number; candles: Candle[] }>();
 
-export async function fetchCandles(symbol: SymbolId, interval: IntervalId): Promise<Candle[]> {
+// ttlSeconds permite pedir datos más frescos que los del análisis (el chat usa 60 s).
+export async function fetchCandles(
+  symbol: SymbolId,
+  interval: IntervalId,
+  options: { ttlSeconds?: number } = {}
+): Promise<Candle[]> {
   const apiKey = process.env.TWELVE_DATA_API_KEY;
   if (!apiKey) {
     throw new MarketDataError(
@@ -84,7 +89,7 @@ export async function fetchCandles(symbol: SymbolId, interval: IntervalId): Prom
     );
   }
 
-  const ttl = INTERVALS[interval].cacheSeconds;
+  const ttl = options.ttlSeconds ?? INTERVALS[interval].cacheSeconds;
   const key = `${symbol}:${interval}`;
   const cached = memory.get(key);
   if (cached && Date.now() - cached.at < ttl * 1000) return cached.candles;

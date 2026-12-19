@@ -2,11 +2,11 @@ import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { chatThreads, marketAnalyses } from "@/db/schema";
+import { chatThreads } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { appendQuery } from "@/lib/url";
 
-// El chat ahora vive dentro de la pantalla de análisis. Esta ruta solo redirige,
+// El chat vive dentro de la pantalla de análisis. Esta ruta solo redirige,
 // para que los enlaces guardados sigan funcionando.
 export default async function LegacyChatRoute({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
@@ -15,19 +15,13 @@ export default async function LegacyChatRoute({ params }: { params: Promise<{ id
   const parsed = z.string().uuid().safeParse(id);
   if (!parsed.success) redirect("/analysis");
 
-  const [row] = await db
-    .select({ analysis: marketAnalyses })
+  const [thread] = await db
+    .select()
     .from(chatThreads)
-    .innerJoin(marketAnalyses, eq(chatThreads.analysisId, marketAnalyses.id))
     .where(and(eq(chatThreads.id, parsed.data), eq(chatThreads.userId, user.id)));
-  if (!row) redirect("/analysis");
+  if (!thread) redirect("/analysis");
 
   redirect(
-    appendQuery("/analysis", {
-      symbol: row.analysis.symbol,
-      interval: row.analysis.interval,
-      analysis: row.analysis.id,
-      chat: "1",
-    })
+    appendQuery("/analysis", { symbol: thread.symbol, interval: thread.interval, chat: thread.id })
   );
 }

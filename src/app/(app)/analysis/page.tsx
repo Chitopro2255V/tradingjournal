@@ -1,23 +1,18 @@
-import Link from "next/link";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { chatMessages, chatThreads, marketAnalyses } from "@/db/schema";
-import { AnalysisCard, type AnalysisRow } from "@/components/analysis-card";
+import { AnalysisCard } from "@/components/analysis-card";
 import { AnalysisWorkspace } from "@/components/analysis-workspace";
-import type { ChatMessage } from "@/components/chat-panel";
-import { IconChat, IconSparkles } from "@/components/icons";
+import type { ChatMessage, ThreadItem } from "@/components/chat-panel";
+import { IconSparkles } from "@/components/icons";
 import { SubmitButton } from "@/components/submit-button";
 import { parseLimits, remainingToday } from "@/lib/ai/limits";
-import { readUsage } from "@/lib/ai/usage";
+import { countUserToday } from "@/lib/ai/usage";
 import { requireUser } from "@/lib/auth";
-import { formatDateTime } from "@/lib/format";
 import { parseSelection } from "@/lib/market/chart";
-import { INTERVALS, SYMBOLS } from "@/lib/market/types";
-import { appendQuery } from "@/lib/url";
 import {
   badge,
-  card,
   h1Class,
   h2Class,
   mutedText,
@@ -31,13 +26,14 @@ import { requestAnalysis } from "./actions";
 // Descargar datos y llamar a Claude puede tardar.
 export const maxDuration = 60;
 
+type MessageRow = typeof chatMessages.$inferSelect;
+
 export default async function AnalysisPage({
   searchParams,
 }: {
   searchParams: Promise<{
     symbol?: string;
     interval?: string;
-    analysis?: string;
     chat?: string;
     error?: string;
     ok?: string;
@@ -47,71 +43,65 @@ export default async function AnalysisPage({
   const sp = await searchParams;
   const limits = parseLimits(process.env);
 
-  // Si llega ?analysis=..., se muestra ese análisis y el gráfico se ajusta a su par.
   let { symbol, interval } = parseSelection(sp.symbol, sp.interval);
-  let selected: AnalysisRow | undefined;
-  const requested = z.string().uuid().safeParse(sp.analysis);
+
+  // ?chat=<id> abre esa conversación (y el gráfico se ajusta al suyo); ?chat=new abre una nueva.
+  let active: typeof chatThreads.$inferSelect | undefined;
+  const requested = z.string().uuid().safeParse(sp.chat);
   if (requested.success) {
-    const [row] = await db.select().from(marketAnalyses).where(eq(marketAnalyses.id, requested.data));
+    const [row] = await db
+      .select()
+      .from(chatThreads)
+      .where(and(eq(chatThreads.id, requested.data), eq(chatThreads.userId, user.id)));
     if (row) {
-      selected = row;
+      active = row;
       ({ symbol, interval } = parseSelection(row.symbol, row.interval));
     }
   }
 
-  const [history, analysisUsage, chatUsage, chats] = await Promise.all([
+  const noMessages: MessageRow[] = [];
+  const [analyses, analysisToday, chatToday, threadRows, messageRows] = await Promise.all([
     db
       .select()
       .from(marketAnalyses)
       .where(and(eq(marketAnalyses.symbol, symbol), eq(marketAnalyses.interval, interval)))
       .orderBy(desc(marketAnalyses.createdAt))
       .limit(5),
-    readUsage(user.id, "analysis"),
-    readUsage(user.id, "chat"),
+    countUserToday(user.id, "analysis"),
+    countUserToday(user.id, "chat"),
     db
-      .select({ thread: chatThreads, analysis: marketAnalyses })
+      .select()
       .from(chatThreads)
-      .innerJoin(marketAnalyses, eq(chatThreads.analysisId, marketAnalyses.id))
       .where(eq(chatThreads.userId, user.id))
       .orderBy(desc(chatThreads.updatedAt))
-      .limit(8),
+      .limit(30),
+    active
+      ? db
+          .select()
+          .from(chatMessages)
+          .where(eq(chatMessages.threadId, active.id))
+          .orderBy(asc(chatMessages.createdAt))
+      : Promise.resolve(noMessages),
   ]);
 
-  selected = selected ?? history[0];
-  const older = history.filter((row) => row.id !== selected?.id);
+  const [latest, ...older] = analyses;
 
-  // La conversación del usuario sobre el análisis que se está viendo, si ya existe.
-  const [thread] = selected
-    ? await db
-        .select()
-        .from(chatThreads)
-        .where(and(eq(chatThreads.userId, user.id), eq(chatThreads.analysisId, selected.id)))
-        .limit(1)
-    : [];
-  const messages = thread
-    ? await db
-        .select()
-        .from(chatMessages)
-        .where(eq(chatMessages.threadId, thread.id))
-        .orderBy(asc(chatMessages.createdAt))
-    : [];
+  const threads: ThreadItem[] = threadRows.map((t) => ({
+    id: t.id,
+    title: t.title,
+    symbol: t.symbol,
+    interval: t.interval,
+    updatedAt: t.updatedAt.toISOString(),
+  }));
 
-  const initialMessages: ChatMessage[] = messages.map((m) => ({
+  const initialMessages: ChatMessage[] = messageRows.map((m) => ({
     id: m.id,
     role: m.role === "assistant" ? "assistant" : "user",
     content: m.content,
   }));
 
-  const analysisRemaining = remainingToday(limits, analysisUsage.userDay, "analysis");
-  const chatRemaining = remainingToday(limits, chatUsage.userDay, "chat");
-  const label = `${SYMBOLS[symbol].label} · ${INTERVALS[interval].label}`;
-  const hrefFor = (row: AnalysisRow) =>
-    appendQuery("/analysis", {
-      symbol: row.symbol,
-      interval: row.interval,
-      analysis: row.id,
-      chat: "1",
-    });
+  const analysisRemaining = remainingToday(limits, analysisToday, "analysis");
+  const chatRemaining = remainingToday(limits, chatToday, "chat");
 
   return (
     <main className="mx-auto w-full max-w-[1600px] px-4 py-8 sm:py-10">
@@ -119,7 +109,7 @@ export default async function AnalysisPage({
         <div>
           <h1 className={h1Class}>Análisis de mercado</h1>
           <p className={`${mutedText} mt-1 max-w-xl`}>
-            Mira el gráfico, pide un análisis con IA y abre el chat para opinar sobre él.
+            Mira el gráfico, pide un análisis con IA y abre el chat para hablar de lo que ves.
           </p>
         </div>
         {limits.enabled && (
@@ -142,7 +132,7 @@ export default async function AnalysisPage({
       )}
       {sp.ok === "new" && (
         <p role="status" className={`${noticeOk} mt-4`}>
-          Análisis listo. Aparece abajo del gráfico, y ya puedes abrir el chat para hablar de él.
+          Análisis listo. Aparece abajo del gráfico, y el chat ya puede comentarlo.
         </p>
       )}
       {sp.ok === "reused" && (
@@ -156,10 +146,10 @@ export default async function AnalysisPage({
         <AnalysisWorkspace
           symbol={symbol}
           interval={interval}
-          analysis={selected ? { id: selected.id, label } : null}
-          threadId={thread?.id ?? null}
+          threads={threads}
+          activeThreadId={active?.id ?? null}
           initialMessages={initialMessages}
-          chatRequested={sp.chat === "1"}
+          chatRequested={sp.chat !== undefined}
           remaining={chatRemaining}
           enabled={limits.enabled}
           toolbar={
@@ -180,16 +170,16 @@ export default async function AnalysisPage({
 
       <div className="mx-auto max-w-4xl">
         <h2 className={`${h2Class} mt-10`}>Análisis con IA</h2>
-        {selected ? (
+        {latest ? (
           <div className="mt-3 space-y-3">
-            <AnalysisCard row={selected} open index={2} />
+            <AnalysisCard row={latest} open index={2} />
             {older.length > 0 && (
               <>
                 <h3 className="pt-4 font-display text-base font-semibold">
                   Análisis anteriores de este par
                 </h3>
                 {older.map((row, i) => (
-                  <AnalysisCard key={row.id} row={row} index={i + 3} chatHref={hrefFor(row)} />
+                  <AnalysisCard key={row.id} row={row} index={i + 3} />
                 ))}
               </>
             )}
@@ -199,35 +189,6 @@ export default async function AnalysisPage({
             Aún no hay análisis de este par y temporalidad. Pulsa &quot;Analizar con IA&quot; para
             generar el primero. Los datos se descargan al momento; si ya hay uno reciente, se reutiliza.
           </p>
-        )}
-
-        <h2 className={`${h2Class} mt-12`}>Mis conversaciones</h2>
-        {chats.length === 0 ? (
-          <p className={`${mutedText} mt-3`}>
-            Aún no tienes conversaciones. Abre el chat junto al gráfico y haz tu primera pregunta
-            sobre un análisis.
-          </p>
-        ) : (
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-            {chats.map(({ thread: t, analysis: a }, i) => (
-              <li key={t.id} className="fade-up" style={{ "--i": i + 1 } as React.CSSProperties}>
-                <Link
-                  href={hrefFor(a)}
-                  className={`${card} flex items-center gap-3 p-4 transition hover:-translate-y-0.5 hover:border-brand/50 hover:shadow-md`}
-                >
-                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand">
-                    <IconChat className="size-5" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold">{t.title}</span>
-                    <span className="block text-sm text-muted">
-                      Última actividad: {formatDateTime(t.updatedAt)}
-                    </span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
         )}
       </div>
     </main>

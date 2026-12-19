@@ -1,10 +1,8 @@
-import Link from "next/link";
 import type { marketAnalyses } from "@/db/schema";
 import type { StoredAnalysis } from "@/lib/ai/analysis-schema";
 import { formatDateTime } from "@/lib/format";
 import { INTERVALS, SYMBOLS, type IntervalId, type SymbolId } from "@/lib/market/types";
-import { badge, card, secondaryButton } from "@/lib/ui";
-import { IconChat } from "./icons";
+import { badge, card } from "@/lib/ui";
 
 export type AnalysisRow = typeof marketAnalyses.$inferSelect;
 
@@ -15,12 +13,10 @@ export function AnalysisCard({
   row,
   open = false,
   index = 0,
-  chatHref,
 }: {
   row: AnalysisRow;
   open?: boolean;
   index?: number;
-  chatHref?: string; // enlace para ver este análisis con el gráfico y el chat
 }) {
   const a = row.result as StoredAnalysis;
   const symbol = SYMBOLS[row.symbol as SymbolId];
@@ -125,18 +121,10 @@ export function AnalysisCard({
           </section>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="max-w-xl text-xs text-muted">
-            Datos hasta {formatDateTime(row.lastCandleAt)}. Generado con {row.model}. Análisis
-            automático con fines educativos: no es asesoría financiera y puede equivocarse.
-          </p>
-          {chatHref && (
-            <Link href={chatHref} className={secondaryButton}>
-              <IconChat className="size-4" />
-              Ver con gráfico y chat
-            </Link>
-          )}
-        </div>
+        <p className="max-w-xl text-xs text-muted">
+          Datos hasta {formatDateTime(row.lastCandleAt)}. Generado con {row.model}. Análisis
+          automático con fines educativos: no es asesoría financiera y puede equivocarse.
+        </p>
       </div>
     </details>
   );

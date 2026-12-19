@@ -11,7 +11,7 @@ import {
 import type { StoredAnalysis } from "../src/lib/ai/analysis-schema";
 import { DEFAULT_SELECTION, TV_INTERVALS, TV_SYMBOLS, parseSelection } from "../src/lib/market/chart";
 import { INTERVALS, SYMBOLS } from "../src/lib/market/types";
-import { appendQuery } from "../src/lib/url";
+import { appendQuery, chatUrl } from "../src/lib/url";
 
 const result: StoredAnalysis = {
   summary: "Contexto lateral con sesgo alcista débil.",
@@ -64,7 +64,7 @@ describe("buildChatContext", () => {
   });
 
   it("avisa de que el precio actual es desconocido y del estado del mercado", () => {
-    expect(ctx).toContain("El precio actual puede ser distinto");
+    expect(ctx).toContain("foto del momento en que se generó");
     expect(ctx).toContain("Estado del mercado al generarlo: activo");
     expect(buildChatContext({ ...base, stale: true })).toContain("cerrado");
   });
@@ -75,10 +75,26 @@ describe("buildChatContext", () => {
     expect(gold).toContain("Precio de referencia al generarlo: 2654.32. ATR: 12.50");
   });
 
-  it("buildChatSystem junta las reglas y el contexto", () => {
-    const system = buildChatSystem(ctx);
+  it("buildChatSystem junta las reglas, el mercado en vivo y el análisis", () => {
+    const system = buildChatSystem({ live: "DATOS ACTUALES DEL MERCADO (x)", analysis: ctx });
     expect(system.startsWith(CHAT_SYSTEM_PROMPT)).toBe(true);
+    expect(system).toContain("DATOS ACTUALES DEL MERCADO (x)");
     expect(system).toContain("ANÁLISIS DE REFERENCIA");
+  });
+
+  it("sin datos en vivo lo dice, para que la IA no suponga el precio", () => {
+    const system = buildChatSystem({ live: null, analysis: ctx });
+    expect(system).toContain("no se pudieron descargar");
+  });
+
+  it("sin análisis lo dice en lugar de inventar uno", () => {
+    const system = buildChatSystem({ live: "x", analysis: null });
+    expect(system).toContain("todavía no hay un análisis");
+  });
+
+  it("las reglas distinguen lo que la IA sabe de lo que no ve", () => {
+    expect(CHAT_SYSTEM_PROMPT).toContain("NO ves lo que el usuario dibuja");
+    expect(CHAT_SYSTEM_PROMPT).toContain("DATOS ACTUALES DEL MERCADO");
   });
 
   it("las reglas prohíben órdenes y predicciones", () => {
@@ -151,12 +167,27 @@ describe("appendQuery", () => {
 });
 
 describe("buildThreadTitle", () => {
-  const at = new Date("2026-12-14T08:00:00Z");
-  it("combina par, temporalidad y fecha", () => {
-    expect(buildThreadTitle("EURUSD", "1h", at)).toBe("EUR/USD · 1 hora · 2026-12-14 08:00 UTC");
-    expect(buildThreadTitle("XAUUSD", "1day", at)).toBe("XAU/USD (oro) · 1 día · 2026-12-14 08:00 UTC");
+  it("usa la primera pregunta como título", () => {
+    expect(buildThreadTitle("¿Qué significa el sesgo?")).toBe("¿Qué significa el sesgo?");
   });
-  it("con valores desconocidos usa el texto tal cual, sin romperse", () => {
-    expect(buildThreadTitle("XYZ", "5m", at)).toBe("XYZ · 5m · 2026-12-14 08:00 UTC");
+  it("colapsa espacios y saltos de línea", () => {
+    expect(buildThreadTitle("  hola \n\n  mundo  ")).toBe("hola mundo");
+  });
+  it("recorta los títulos largos con puntos suspensivos", () => {
+    const title = buildThreadTitle("a".repeat(200));
+    expect(title.length).toBeLessThanOrEqual(48);
+    expect(title.endsWith("…")).toBe(true);
+  });
+  it("un mensaje vacío da un título genérico", () => {
+    expect(buildThreadTitle("   ")).toBe("Nueva conversación");
+  });
+});
+
+describe("chatUrl", () => {
+  it("arma el enlace a una conversación con su gráfico", () => {
+    expect(chatUrl("EURUSD", "1h", "abc")).toBe("/analysis?symbol=EURUSD&interval=1h&chat=abc");
+  });
+  it("una conversación nueva usa chat=new", () => {
+    expect(chatUrl("XAUUSD", "4h", "new")).toBe("/analysis?symbol=XAUUSD&interval=4h&chat=new");
   });
 });

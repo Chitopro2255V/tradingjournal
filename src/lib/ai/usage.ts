@@ -64,3 +64,14 @@ export async function reserveUsage(userId: string, kind: UsageKind): Promise<str
 export async function releaseUsage(id: string): Promise<void> {
   await db.delete(aiUsage).where(eq(aiUsage.id, id));
 }
+
+// Cuántos usos lleva el usuario hoy de un tipo. Una sola consulta: sirve para mostrar
+// "te quedan N" sin pedir todos los conteos de readUsage.
+export async function countUserToday(userId: string, kind: UsageKind): Promise<number> {
+  const since = new Date(Date.now() - DAY_MS);
+  const [row] = await db
+    .select({ value: count() })
+    .from(aiUsage)
+    .where(and(eq(aiUsage.userId, userId), eq(aiUsage.kind, kind), gte(aiUsage.createdAt, since)));
+  return row.value;
+}

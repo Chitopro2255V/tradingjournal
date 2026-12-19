@@ -29,6 +29,13 @@
       "when": 1797286537266,
       "tag": "0003_silly_drax",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797719039437,
+      "tag": "0004_stormy_harpoon",
+      "breakpoints": true
     }
   ]
 }

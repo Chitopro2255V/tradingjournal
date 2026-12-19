@@ -248,15 +248,20 @@ export const marketAnalyses = pgTable(
 
 /* ---------- Chat sobre un análisis ---------- */
 
-// Una conversación por usuario y por análisis. Se guarda para poder retomarla.
+// Conversaciones del usuario, cada una sobre un gráfico. Se guardan para retomarlas.
 export const chatThreads = pgTable(
   "chat_threads",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id").notNull(),
-    analysisId: uuid("analysis_id")
-      .notNull()
-      .references(() => marketAnalyses.id, { onDelete: "cascade" }),
+    // El gráfico sobre el que se conversa. La IA lee sus datos en vivo en cada mensaje.
+    symbol: text("symbol").notNull().default("EURUSD"),
+    interval: text("interval").notNull().default("1h"),
+    // Heredado de la primera versión del chat (una conversación por análisis).
+    // Las conversaciones nuevas no lo usan.
+    analysisId: uuid("analysis_id").references(() => marketAnalyses.id, {
+      onDelete: "set null",
+    }),
     title: text("title").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -265,10 +270,7 @@ export const chatThreads = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (t) => [
-    index("chat_threads_user_updated_idx").on(t.userId, t.updatedAt),
-    uniqueIndex("chat_threads_user_analysis_uq").on(t.userId, t.analysisId),
-  ]
+  (t) => [index("chat_threads_user_updated_idx").on(t.userId, t.updatedAt)]
 );
 
 export const chatMessages = pgTable(
