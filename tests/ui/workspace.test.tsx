@@ -118,7 +118,7 @@ describe("enviar mensajes", () => {
     fireEvent.change(screen.getByPlaceholderText(/Escribe tu pregunta/), { target: { value: text } });
 
   it("envía el par y la temporalidad del gráfico, y muestra la respuesta", async () => {
-    sendChatMessage.mockResolvedValue({ ok: true, reply: "El precio está lateral.", threadId: "t3", title: "¿Cómo va?", live: true });
+    sendChatMessage.mockResolvedValue({ ok: true, reply: "El precio está lateral.", threadId: "t3", title: "¿Cómo va?", live: true, truncated: false });
     render(<AnalysisWorkspace {...base} chatRequested />);
 
     type("¿Cómo va?");
@@ -132,7 +132,7 @@ describe("enviar mensajes", () => {
   });
 
   it("la conversación nueva aparece arriba de la lista y en la URL, sin recargar", async () => {
-    sendChatMessage.mockResolvedValue({ ok: true, reply: "ok", threadId: "t3", title: "¿Cómo va?", live: true });
+    sendChatMessage.mockResolvedValue({ ok: true, reply: "ok", threadId: "t3", title: "¿Cómo va?", live: true, truncated: false });
     render(<AnalysisWorkspace {...base} chatRequested />);
 
     type("¿Cómo va?");
@@ -146,7 +146,7 @@ describe("enviar mensajes", () => {
   });
 
   it("al continuar una conversación existente la manda con su id", async () => {
-    sendChatMessage.mockResolvedValue({ ok: true, reply: "ok", threadId: "t1", title: "¿Qué hace el precio?", live: true });
+    sendChatMessage.mockResolvedValue({ ok: true, reply: "ok", threadId: "t1", title: "¿Qué hace el precio?", live: true, truncated: false });
     render(<AnalysisWorkspace {...base} chatRequested activeThreadId="t1" />);
 
     type("sigue");
@@ -156,7 +156,7 @@ describe("enviar mensajes", () => {
   });
 
   it("descuenta un mensaje del contador al responder", async () => {
-    sendChatMessage.mockResolvedValue({ ok: true, reply: "ok", threadId: "t3", title: "x", live: true });
+    sendChatMessage.mockResolvedValue({ ok: true, reply: "ok", threadId: "t3", title: "x", live: true, truncated: false });
     render(<AnalysisWorkspace {...base} chatRequested remaining={10} />);
     expect(screen.getByText(/10 mensajes disponibles hoy/)).toBeTruthy();
 
@@ -178,7 +178,7 @@ describe("enviar mensajes", () => {
   });
 
   it("avisa cuando la respuesta se dio sin datos en vivo", async () => {
-    sendChatMessage.mockResolvedValue({ ok: true, reply: "respuesta", threadId: "t3", title: "x", live: false });
+    sendChatMessage.mockResolvedValue({ ok: true, reply: "respuesta", threadId: "t3", title: "x", live: false, truncated: false });
     render(<AnalysisWorkspace {...base} chatRequested />);
 
     type("hola");
@@ -198,7 +198,7 @@ describe("enviar mensajes", () => {
   });
 
   it("las sugerencias envían la pregunta", async () => {
-    sendChatMessage.mockResolvedValue({ ok: true, reply: "ok", threadId: "t3", title: "x", live: true });
+    sendChatMessage.mockResolvedValue({ ok: true, reply: "ok", threadId: "t3", title: "x", live: true, truncated: false });
     render(<AnalysisWorkspace {...base} chatRequested />);
     fireEvent.click(screen.getByText("¿Qué está haciendo el precio ahora?"));
     await waitFor(() => expect(sendChatMessage).toHaveBeenCalled());
@@ -209,5 +209,57 @@ describe("enviar mensajes", () => {
     render(<AnalysisWorkspace {...base} chatRequested />);
     expect(screen.getByText(/lee los datos\s+actuales/)).toBeTruthy();
     expect(screen.getByText(/No ve lo\s+que dibujes/)).toBeTruthy();
+  });
+});
+
+describe("respuestas largas y con formato", () => {
+  const type = (text: string) =>
+    fireEvent.change(screen.getByPlaceholderText(/Escribe tu pregunta/), { target: { value: text } });
+
+  it("muestra las negritas y las listas de la IA con formato, sin asteriscos sueltos", async () => {
+    sendChatMessage.mockResolvedValue({
+      ok: true,
+      reply: "**Lo que muestran los datos ahora:**\n- El precio está sobre la EMA 20\n- El RSI está en 45",
+      threadId: "t3", title: "x", live: true, truncated: false,
+    });
+    render(<AnalysisWorkspace {...base} chatRequested />);
+    type("hola");
+    fireEvent.click(screen.getByLabelText("Enviar mensaje"));
+
+    await waitFor(() => expect(screen.getByText("Lo que muestran los datos ahora:")).toBeTruthy());
+    expect(screen.getByText("Lo que muestran los datos ahora:").tagName).toBe("STRONG");
+    expect(screen.getAllByRole("listitem").some((li) => li.textContent === "El precio está sobre la EMA 20")).toBe(true);
+    expect(document.body.textContent).not.toContain("**");
+  });
+
+  it("si la respuesta se cortó, avisa y ofrece Continuar, que pide seguir", async () => {
+    sendChatMessage.mockResolvedValueOnce({
+      ok: true, reply: "El precio está sobre la EMA 20 (1", threadId: "t3", title: "x", live: true, truncated: true,
+    });
+    render(<AnalysisWorkspace {...base} chatRequested />);
+    type("hola");
+    fireEvent.click(screen.getByLabelText("Enviar mensaje"));
+
+    await waitFor(() => expect(screen.getByText("Continuar")).toBeTruthy());
+    expect(screen.getByText(/se cortó por su longitud/)).toBeTruthy();
+
+    sendChatMessage.mockResolvedValueOnce({
+      ok: true, reply: "...y el RSI sigue neutral.", threadId: "t3", title: "x", live: true, truncated: false,
+    });
+    fireEvent.click(screen.getByText("Continuar"));
+
+    await waitFor(() => expect(screen.getByText("...y el RSI sigue neutral.")).toBeTruthy());
+    expect(sendChatMessage.mock.calls[1][0]).toMatchObject({ threadId: "t3", text: "Continúa desde donde te quedaste." });
+    // una vez continuada, el botón desaparece
+    expect(screen.queryByText("Continuar")).toBeNull();
+  });
+
+  it("una respuesta completa no ofrece Continuar", async () => {
+    sendChatMessage.mockResolvedValue({ ok: true, reply: "Listo.", threadId: "t3", title: "x", live: true, truncated: false });
+    render(<AnalysisWorkspace {...base} chatRequested />);
+    type("hola");
+    fireEvent.click(screen.getByLabelText("Enviar mensaje"));
+    await waitFor(() => expect(screen.getByText("Listo.")).toBeTruthy());
+    expect(screen.queryByText("Continuar")).toBeNull();
   });
 });

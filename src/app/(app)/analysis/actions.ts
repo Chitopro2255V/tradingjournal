@@ -87,7 +87,9 @@ export async function requestAnalysis(formData: FormData) {
       system: ANALYSIS_SYSTEM_PROMPT,
       prompt,
       schema: AnalysisSchema,
-      maxTokens: 3000,
+      // El razonamiento interno del modelo cuenta dentro de este límite: se deja margen.
+      maxTokens: 6000,
+      effort: "medium",
     });
   } catch (error) {
     const billable = error instanceof AiError && error.billable;

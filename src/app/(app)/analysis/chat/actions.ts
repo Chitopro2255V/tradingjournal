@@ -25,7 +25,7 @@ import { fetchCandles, isStale } from "@/lib/market/twelvedata";
 import { appendQuery } from "@/lib/url";
 
 export type ChatResult =
-  | { ok: true; reply: string; threadId: string; title: string; live: boolean }
+  | { ok: true; reply: string; threadId: string; title: string; live: boolean; truncated: boolean }
   | { ok: false; error: string };
 
 export async function deleteChat(formData: FormData) {
@@ -181,7 +181,9 @@ export async function sendChatMessage(input: {
 
   let reply: Awaited<ReturnType<typeof callText>>;
   try {
-    reply = await callText({ system, messages: turns, maxTokens: 700 });
+    // Los modelos 5.5 razonan antes de responder y ese razonamiento cuenta dentro de maxTokens:
+    // con un límite justo se quedaban sin espacio para escribir. Esfuerzo bajo y margen amplio.
+    reply = await callText({ system, messages: turns, maxTokens: 3000, effort: "low" });
   } catch (error) {
     // Si el fallo ocurrió antes de que la API facturara, se devuelve el cupo.
     const billable = error instanceof AiError && error.billable;
@@ -219,5 +221,12 @@ export async function sendChatMessage(input: {
   await db.update(chatThreads).set({ updatedAt: new Date() }).where(eq(chatThreads.id, thread.id));
 
   revalidatePath("/analysis");
-  return { ok: true, reply: reply.text, threadId: thread.id, title: thread.title, live: live !== null };
+  return {
+    ok: true,
+    reply: reply.text,
+    threadId: thread.id,
+    title: thread.title,
+    live: live !== null,
+    truncated: reply.truncated,
+  };
 }

@@ -12,7 +12,9 @@ export async function generateReview(
     system: SYSTEM_PROMPT,
     prompt: userPrompt,
     schema: ReviewSchema,
-    maxTokens: 4000,
+    // El razonamiento interno del modelo cuenta dentro de este límite: se deja margen.
+    maxTokens: 8000,
+    effort: "medium",
   });
   return { review: data, model };
 }

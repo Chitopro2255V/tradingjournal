@@ -8,6 +8,7 @@ import { formatDay } from "@/lib/format";
 import { INTERVALS, SYMBOLS, type IntervalId, type SymbolId } from "@/lib/market/types";
 import { badge, inputBase, noticeError, primaryButton } from "@/lib/ui";
 import { chatUrl } from "@/lib/url";
+import { ChatText } from "./chat-text";
 import { ConfirmButton } from "./confirm-button";
 import { IconChat, IconList, IconPlus, IconSend, IconTrash, IconX } from "./icons";
 
@@ -16,6 +17,7 @@ export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   note?: string; // aviso bajo la respuesta (por ejemplo, que no hubo datos en vivo)
+  truncated?: boolean; // la respuesta se cortó por su longitud: se puede pedir que continúe
 };
 
 export type ThreadItem = {
@@ -34,8 +36,10 @@ const suggestions = [
 ];
 
 const NO_LIVE = "No se pudieron leer los datos en vivo; esta respuesta usa solo el análisis guardado.";
+const CUT = "La respuesta se cortó por su longitud.";
+const CONTINUE = "Continúa desde donde te quedaste.";
 
-const bubble = "max-w-[90%] whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-sm leading-relaxed";
+const bubble = "max-w-[90%] break-words rounded-2xl px-4 py-2.5 text-sm leading-relaxed";
 
 const pairLabel = (symbol: string, interval: string) =>
   `${SYMBOLS[symbol as SymbolId]?.label ?? symbol} · ${INTERVALS[interval as IntervalId]?.label ?? interval}`;
@@ -99,9 +103,16 @@ export function ChatPanel({
       if (result.ok) {
         tempId.current += 1;
         const replyId = `a-${tempId.current}`;
+        const notes = [result.truncated ? CUT : null, result.live ? null : NO_LIVE].filter(Boolean);
         setMessages((m) => [
           ...m,
-          { id: replyId, role: "assistant", content: result.reply, note: result.live ? undefined : NO_LIVE },
+          {
+            id: replyId,
+            role: "assistant",
+            content: result.reply,
+            note: notes.length ? notes.join(" ") : undefined,
+            truncated: result.truncated,
+          },
         ]);
 
         // La conversación recién creada pasa a la lista y a la URL, sin recargar.
@@ -247,18 +258,27 @@ export function ChatPanel({
             </div>
           )}
 
-          {messages.map((m) => (
+          {messages.map((m, index) => (
             <div key={m.id} className="flex flex-col gap-1">
               <div
                 className={`${bubble} ${
                   m.role === "user"
-                    ? "ml-auto rounded-br-md bg-linear-to-br from-brand to-brand-2 text-on-brand shadow-sm"
+                    ? "ml-auto whitespace-pre-wrap rounded-br-md bg-linear-to-br from-brand to-brand-2 text-on-brand shadow-sm"
                     : "mr-auto rounded-bl-md bg-surface-2"
                 }`}
               >
-                {m.content}
+                {m.role === "user" ? m.content : <ChatText text={m.content} />}
               </div>
               {m.note && <p className="mr-auto max-w-[90%] text-xs text-warn">{m.note}</p>}
+              {m.truncated && index === messages.length - 1 && !pending && !blocked && (
+                <button
+                  type="button"
+                  onClick={() => send(CONTINUE)}
+                  className="mr-auto rounded-full border border-brand/40 bg-brand/10 px-3 py-1 text-xs font-semibold text-brand transition hover:bg-brand/20"
+                >
+                  Continuar
+                </button>
+              )}
             </div>
           ))}
 

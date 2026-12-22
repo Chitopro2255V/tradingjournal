@@ -78,7 +78,7 @@ beforeEach(async () => {
   await db.delete(marketAnalyses);
   callTextMock.mockReset();
   fetchMock.mockReset();
-  callTextMock.mockResolvedValue({ text: "El precio está lateral.", model: "claude-haiku-5-5" });
+  callTextMock.mockResolvedValue({ text: "El precio está lateral.", model: "claude-haiku-5-5", truncated: false });
   fetchMock.mockResolvedValue(liveCandles());
   process.env.AI_CHAT_COOLDOWN_SECONDS = "0";
   delete process.env.AI_REVIEWS_ENABLED;
@@ -91,7 +91,7 @@ describe("sendChatMessage contra una base de datos real", () => {
   it("la primera pregunta crea la conversación con su gráfico y guarda ambos mensajes en orden", async () => {
     const result = await send("¿Cómo va el precio?");
 
-    expect(result).toMatchObject({ ok: true, reply: "El precio está lateral.", live: true, title: "¿Cómo va el precio?" });
+    expect(result).toMatchObject({ ok: true, reply: "El precio está lateral.", live: true, truncated: false, title: "¿Cómo va el precio?" });
     const [thread] = await threadsOf(state.userId);
     expect(thread).toMatchObject({ symbol: "EURUSD", interval: "1h", title: "¿Cómo va el precio?" });
 
@@ -171,6 +171,41 @@ describe("sendChatMessage contra una base de datos real", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(callTextMock).not.toHaveBeenCalled();
     expect(await db.select().from(aiUsage)).toHaveLength(0);
+  });
+});
+
+describe("respuestas largas", () => {
+  it("pide esfuerzo bajo y un margen amplio, porque el razonamiento cuenta dentro del límite", async () => {
+    await send("hola");
+    expect(callTextMock.mock.calls[0][0]).toMatchObject({ maxTokens: 3000, effort: "low" });
+  });
+
+  it("si la respuesta se cortó, se guarda completa tal como llegó y se avisa para poder continuar", async () => {
+    callTextMock.mockResolvedValue({ text: "El precio está sobre la EMA 20 (1", model: "claude-haiku-5-5", truncated: true });
+    const result = await send("hola");
+    expect(result).toMatchObject({ ok: true, truncated: true, reply: "El precio está sobre la EMA 20 (1" });
+    const [stored] = await db.select().from(chatMessages).where(eq(chatMessages.role, "assistant"));
+    expect(stored.content).toBe("El precio está sobre la EMA 20 (1");
+  });
+
+  it("continuar usa la respuesta cortada como parte del historial", async () => {
+    callTextMock.mockResolvedValueOnce({ text: "corto (1", model: "claude-haiku-5-5", truncated: true });
+    const first = await send("hola");
+    if (!first.ok) throw new Error("falló");
+    await send("Continúa desde donde te quedaste.", { threadId: first.threadId });
+    expect(callTextMock.mock.calls[1][0].messages.map((m) => m.content)).toEqual([
+      "hola",
+      "corto (1",
+      "Continúa desde donde te quedaste.",
+    ]);
+  });
+
+  it("si la IA no devuelve texto (el razonamiento se comió el límite) no se guarda nada y el intento cuenta", async () => {
+    callTextMock.mockRejectedValue(new AiError("La IA se quedó sin espacio para responder. Inténtalo de nuevo.", true));
+    const result = await send("Pues si");
+    expect(result).toEqual({ ok: false, error: "La IA se quedó sin espacio para responder. Inténtalo de nuevo." });
+    expect(await countUserToday(state.userId, "chat")).toBe(1);
+    expect(await db.select().from(chatMessages)).toHaveLength(0);
   });
 });
 
