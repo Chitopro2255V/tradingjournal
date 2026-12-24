@@ -3,7 +3,9 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts } from "@/db/schema";
 import { DateTimeField } from "@/components/datetime-field";
+import { SetupField } from "@/components/setup-field";
 import { requireUser } from "@/lib/auth";
+import { listSetupNames } from "@/lib/setups";
 import { emotionOptions } from "@/lib/trade-options";
 import {
   card,
@@ -55,7 +57,10 @@ export default async function NewTradePage({
   const user = await requireUser();
   const { error } = await searchParams;
 
-  const myAccounts = await db.select().from(accounts).where(eq(accounts.userId, user.id));
+  const [myAccounts, setupNames] = await Promise.all([
+    db.select().from(accounts).where(eq(accounts.userId, user.id)),
+    listSetupNames(user.id),
+  ]);
 
   if (myAccounts.length === 0) {
     return (
@@ -172,6 +177,8 @@ export default async function NewTradePage({
                 <option value="no">No</option>
               </select>
             </div>
+
+            <SetupField names={setupNames} />
 
             <div className="sm:col-span-2">
               <label htmlFor="notes" className={labelClass}>

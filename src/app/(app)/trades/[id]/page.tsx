@@ -3,10 +3,12 @@ import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { accounts, trades } from "@/db/schema";
+import { accounts, setups, trades } from "@/db/schema";
+import { SetupField } from "@/components/setup-field";
 import { SubmitButton } from "@/components/submit-button";
 import { requireUser } from "@/lib/auth";
 import { formatDateTime, formatMoney } from "@/lib/format";
+import { listSetupNames } from "@/lib/setups";
 import { emotionOptions } from "@/lib/trade-options";
 import {
   badge,
@@ -36,14 +38,18 @@ export default async function TradeDetailPage({
   if (!z.string().uuid().safeParse(id).success) notFound();
 
   // Solo se muestra si la operación es de una cuenta del usuario.
-  const [row] = await db
-    .select({ trade: trades, accountName: accounts.name })
-    .from(trades)
-    .innerJoin(accounts, eq(trades.accountId, accounts.id))
-    .where(and(eq(trades.id, id), eq(accounts.userId, user.id)));
+  const [[row], setupNames] = await Promise.all([
+    db
+      .select({ trade: trades, accountName: accounts.name, setupName: setups.name })
+      .from(trades)
+      .innerJoin(accounts, eq(trades.accountId, accounts.id))
+      .leftJoin(setups, eq(trades.setupId, setups.id))
+      .where(and(eq(trades.id, id), eq(accounts.userId, user.id))),
+    listSetupNames(user.id),
+  ]);
 
   if (!row) notFound();
-  const { trade: t, accountName } = row;
+  const { trade: t, accountName, setupName } = row;
 
   const net =
     t.profit === null ? null : Number(t.profit) + Number(t.commission) + Number(t.swap);
@@ -148,6 +154,8 @@ export default async function TradeDetailPage({
               <option value="no">No</option>
             </select>
           </div>
+
+          <SetupField names={setupNames} defaultValue={setupName ?? ""} />
 
           <div className="sm:col-span-2">
             <label htmlFor="notes" className={labelClass}>

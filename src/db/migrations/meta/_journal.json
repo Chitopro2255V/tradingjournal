@@ -36,6 +36,13 @@
       "when": 1797719039437,
       "tag": "0004_stormy_harpoon",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798100725677,
+      "tag": "0005_lab_strategies",
+      "breakpoints": true
     }
   ]
 }

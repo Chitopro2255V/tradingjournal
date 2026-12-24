@@ -197,6 +197,26 @@ export const aiReviews = pgTable(
   (t) => [index("ai_reviews_user_period_idx").on(t.userId, t.periodStart)]
 );
 
+/* ---------- Estrategias del laboratorio ---------- */
+
+// Guarda el formulario tal como se envió, no los resultados: al abrirla se vuelve a
+// probar con los datos del momento, y parseLabForm valida todo otra vez.
+export const labStrategies = pgTable(
+  "lab_strategies",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    name: text("name").notNull(),
+    params: jsonb("params").$type<Record<string, string>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [uniqueIndex("lab_strategies_user_name_uq").on(t.userId, t.name)]
+  // Con RLS y sin políticas, la clave pública de Supabase no puede leer la tabla.
+  // La app no se ve afectada: se conecta con un usuario que se salta RLS.
+).enableRLS();
+
 /* ---------- Uso de la API de IA (control de gasto) ---------- */
 
 // Una fila por intento de revisión. Sirve para aplicar límites por usuario
@@ -206,7 +226,7 @@ export const aiUsage = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id").notNull(),
-    kind: text("kind").notNull().default("review"), // "review" o "analysis"
+    kind: text("kind").notNull().default("review"), // UsageKind en lib/ai/limits.ts
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

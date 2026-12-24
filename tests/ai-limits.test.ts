@@ -14,6 +14,7 @@ const L: AiLimits = {
   enabled: true,
   userDaily: 3,
   analysisUserDaily: 5,
+  labUserDaily: 5,
   chatUserDaily: 15,
   globalDaily: 20,
   globalMonthly: 200,
@@ -194,9 +195,9 @@ describe("chat", () => {
     expect(remainingToday(L, 3, "chat")).toBe(12);
   });
 
-  it("budgetKinds agrupa revisiones con análisis y deja el chat aparte", () => {
-    expect(budgetKinds("review")).toEqual(["review", "analysis"]);
-    expect(budgetKinds("analysis")).toEqual(["review", "analysis"]);
+  it("budgetKinds agrupa revisiones, análisis y laboratorio, y deja el chat aparte", () => {
+    expect(budgetKinds("review")).toEqual(["review", "analysis", "lab"]);
+    expect(budgetKinds("analysis")).toEqual(["review", "analysis", "lab"]);
     expect(budgetKinds("chat")).toEqual(["chat"]);
   });
 
@@ -210,5 +211,20 @@ describe("chat", () => {
       })
     ).toMatchObject({ chatUserDaily: 30, chatGlobalDaily: 200, chatGlobalMonthly: 2000, chatCooldownSeconds: 1 });
     expect(DEFAULT_LIMITS.chatUserDaily).toBe(15);
+  });
+});
+
+describe("laboratorio", () => {
+  it("tiene su propio cupo diario y comparte el presupuesto global con revisiones y análisis", () => {
+    expect(budgetKinds("lab")).toEqual(budgetKinds("analysis"));
+    expect(budgetKinds("review")).toContain("lab");
+    expect(budgetKinds("chat")).toEqual(["chat"]);
+    expect(parseLimits({ AI_LIMIT_LAB_DAILY: "2" }).labUserDaily).toBe(2);
+
+    const limits = { ...L, labUserDaily: 2 };
+    expect(checkLimits(limits, usage({ userDay: 2 }), now, "lab").ok).toBe(true);
+    expect(checkLimits(limits, usage({ userDay: 3 }), now, "lab")).toMatchObject({ reason: "user_daily" });
+    expect(checkLimits(limits, usage({ globalDay: 21 }), now, "lab")).toMatchObject({ reason: "global_daily" });
+    expect(remainingToday(limits, 1, "lab")).toBe(1);
   });
 });

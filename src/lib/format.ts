@@ -27,6 +27,18 @@ export function formatDay(date: Date): string {
   return dayFormat.format(date);
 }
 
+// Con año: para historias que abarcan más de doce meses.
+const dateFormat = new Intl.DateTimeFormat("es", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: DISPLAY_TZ,
+});
+
+export function formatDate(date: Date): string {
+  return dateFormat.format(date);
+}
+
 export function formatPercent(value: number | null): string {
   return value === null ? "—" : `${(value * 100).toFixed(1)}%`;
 }

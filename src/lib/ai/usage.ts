@@ -6,7 +6,7 @@ import { budgetKinds, type UsageKind, type UsageSnapshot } from "./limits";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Lee el uso actual. userDay cuenta solo el tipo pedido; los globales y la espera
-// miden todo el grupo de presupuesto (revisiones+análisis, o chat por separado).
+// miden todo el grupo de presupuesto (revisiones+análisis+laboratorio, o chat por separado).
 // Si se pasa selfId, ese intento no cuenta como "anterior".
 export async function readUsage(
   userId: string,

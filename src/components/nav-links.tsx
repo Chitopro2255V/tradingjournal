@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   IconChart,
   IconChevronDown,
+  IconFlask,
   IconList,
   IconMenu,
   IconSparkles,
@@ -27,6 +28,7 @@ const primary: NavItem[] = [
   { href: "/reviews", label: "Revisión IA", Icon: IconSparkles },
 ];
 const more: NavItem[] = [
+  { href: "/lab", label: "Laboratorio", Icon: IconFlask },
   { href: "/accounts", label: "Cuentas", Icon: IconWallet },
   { href: "/import", label: "Importar", Icon: IconUpload },
   { href: "/plan", label: "Plan", Icon: IconTarget },

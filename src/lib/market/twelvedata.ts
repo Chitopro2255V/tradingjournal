@@ -76,12 +76,23 @@ export function isStale(lastTime: Date, interval: IntervalId, now: Date): boolea
 // Así varios usuarios pidiendo lo mismo no gastan créditos del proveedor.
 const memory = new Map<string, { at: number; candles: Candle[] }>();
 
+// Velas por petición: las que usan el análisis y el chat, y el máximo de Twelve Data.
+// https://twelvedata.com/docs/market-data/time-series
+export const DEFAULT_CANDLES = 300;
+export const MAX_CANDLES = 5000;
+
 // ttlSeconds permite pedir datos más frescos que los del análisis (el chat usa 60 s).
+// count permite pedir más historia (el laboratorio).
 export async function fetchCandles(
   symbol: SymbolId,
   interval: IntervalId,
-  options: { ttlSeconds?: number } = {}
+  options: { ttlSeconds?: number; count?: number } = {}
 ): Promise<Candle[]> {
+  const count = options.count ?? DEFAULT_CANDLES;
+  if (!Number.isInteger(count) || count < MIN_CANDLES || count > MAX_CANDLES) {
+    throw new RangeError(`count debe ser un entero entre ${MIN_CANDLES} y ${MAX_CANDLES}.`);
+  }
+
   const apiKey = process.env.TWELVE_DATA_API_KEY;
   if (!apiKey) {
     throw new MarketDataError(
@@ -90,14 +101,15 @@ export async function fetchCandles(
   }
 
   const ttl = options.ttlSeconds ?? INTERVALS[interval].cacheSeconds;
-  const key = `${symbol}:${interval}`;
+  // La cantidad va en la clave: 300 velas guardadas no sirven a quien pide 5000, ni al revés.
+  const key = `${symbol}:${interval}:${count}`;
   const cached = memory.get(key);
   if (cached && Date.now() - cached.at < ttl * 1000) return cached.candles;
 
   const url = new URL("https://api.twelvedata.com/time_series");
   url.searchParams.set("symbol", SYMBOLS[symbol].api);
   url.searchParams.set("interval", INTERVALS[interval].api);
-  url.searchParams.set("outputsize", "300");
+  url.searchParams.set("outputsize", String(count));
   url.searchParams.set("timezone", "UTC");
   url.searchParams.set("apikey", apiKey);
 

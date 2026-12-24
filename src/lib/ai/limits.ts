@@ -1,15 +1,16 @@
 // Límites de uso de la API de Claude. Todos se pueden cambiar con variables de
 // entorno (por ejemplo en Vercel) sin tocar el código.
 
-export type UsageKind = "review" | "analysis" | "chat";
+export type UsageKind = "review" | "analysis" | "lab" | "chat";
 
 export type AiLimits = {
   enabled: boolean; // interruptor general: AI_REVIEWS_ENABLED=false apaga toda la IA
   userDaily: number; // revisiones por usuario cada 24 h
   analysisUserDaily: number; // análisis de mercado por usuario cada 24 h
+  labUserDaily: number; // explicaciones del laboratorio por usuario cada 24 h
   chatUserDaily: number; // mensajes de chat por usuario cada 24 h
-  globalDaily: number; // revisiones + análisis entre TODOS los usuarios cada 24 h
-  globalMonthly: number; // revisiones + análisis entre TODOS los usuarios cada 30 días
+  globalDaily: number; // revisiones + análisis + laboratorio entre TODOS los usuarios cada 24 h
+  globalMonthly: number; // revisiones + análisis + laboratorio entre TODOS los usuarios cada 30 días
   chatGlobalDaily: number; // mensajes de chat entre TODOS los usuarios cada 24 h
   chatGlobalMonthly: number; // mensajes de chat entre TODOS los usuarios cada 30 días
   cooldownSeconds: number; // espera entre dos revisiones/análisis del mismo usuario
@@ -20,6 +21,7 @@ export const DEFAULT_LIMITS: AiLimits = {
   enabled: true,
   userDaily: 3,
   analysisUserDaily: 5,
+  labUserDaily: 5,
   chatUserDaily: 15,
   globalDaily: 20,
   globalMonthly: 200,
@@ -39,6 +41,7 @@ export function parseLimits(env: Record<string, string | undefined>): AiLimits {
     enabled: (env.AI_REVIEWS_ENABLED ?? "true").trim().toLowerCase() !== "false",
     userDaily: toInt(env.AI_LIMIT_USER_DAILY, DEFAULT_LIMITS.userDaily),
     analysisUserDaily: toInt(env.AI_LIMIT_ANALYSIS_DAILY, DEFAULT_LIMITS.analysisUserDaily),
+    labUserDaily: toInt(env.AI_LIMIT_LAB_DAILY, DEFAULT_LIMITS.labUserDaily),
     chatUserDaily: toInt(env.AI_LIMIT_CHAT_DAILY, DEFAULT_LIMITS.chatUserDaily),
     globalDaily: toInt(env.AI_LIMIT_GLOBAL_DAILY, DEFAULT_LIMITS.globalDaily),
     globalMonthly: toInt(env.AI_LIMIT_GLOBAL_MONTHLY, DEFAULT_LIMITS.globalMonthly),
@@ -49,10 +52,10 @@ export function parseLimits(env: Record<string, string | undefined>): AiLimits {
   };
 }
 
-// Las revisiones y los análisis comparten presupuesto global; el chat tiene el suyo,
+// Las revisiones, los análisis y el laboratorio comparten presupuesto global; el chat tiene el suyo,
 // porque son muchas más llamadas, mucho más pequeñas.
 export function budgetKinds(kind: UsageKind): UsageKind[] {
-  return kind === "chat" ? ["chat"] : ["review", "analysis"];
+  return kind === "chat" ? ["chat"] : ["review", "analysis", "lab"];
 }
 
 // Conteos de uso. Se miden DESPUÉS de reservar el intento actual, así que ya
@@ -73,6 +76,8 @@ function rulesFor(limits: AiLimits, kind: UsageKind) {
   switch (kind) {
     case "analysis":
       return { user: limits.analysisUserDaily, day: limits.globalDaily, month: limits.globalMonthly, cooldown: limits.cooldownSeconds, noun: "análisis", what: "La IA" };
+    case "lab":
+      return { user: limits.labUserDaily, day: limits.globalDaily, month: limits.globalMonthly, cooldown: limits.cooldownSeconds, noun: "explicaciones del laboratorio", what: "La IA" };
     case "chat":
       return { user: limits.chatUserDaily, day: limits.chatGlobalDaily, month: limits.chatGlobalMonthly, cooldown: limits.chatCooldownSeconds, noun: "mensajes de chat", what: "El chat con IA" };
     default:

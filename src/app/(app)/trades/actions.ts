@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { accounts, trades } from "@/db/schema";
 import { requireUserStrict } from "@/lib/auth";
 import { redirectWithError } from "@/lib/form";
+import { resolveSetupId, SETUP_MAX } from "@/lib/setups";
 
 // Precios y dinero se mantienen como texto: la columna es `numeric`
 // y así nunca pasan por un float de JavaScript.
@@ -62,6 +63,8 @@ const followedPlanField = z
   .enum(["", "yes", "no"])
   .transform((v) => (v === "" ? null : v === "yes"));
 
+const setupField = optionalText(SETUP_MAX, "El nombre del setup");
+
 const tradeSchema = z.object({
   accountId: z.string().uuid("Elige una cuenta válida"),
   symbol: z
@@ -87,6 +90,7 @@ const tradeSchema = z.object({
   notes: optionalText(2000, "El texto de notas"),
   emotion: emotionField,
   followedPlan: followedPlanField,
+  setup: setupField,
 });
 
 export async function createTrade(formData: FormData) {
@@ -118,6 +122,7 @@ export async function createTrade(formData: FormData) {
 
   await db.insert(trades).values({
     accountId: d.accountId,
+    setupId: await resolveSetupId(user.id, d.setup),
     symbol: d.symbol,
     side: d.side,
     volume: d.volume,
@@ -170,6 +175,7 @@ const journalSchema = z.object({
   notes: optionalText(2000, "El texto de notas"),
   emotion: emotionField,
   followedPlan: followedPlanField,
+  setup: setupField,
 });
 
 export async function updateTradeJournal(formData: FormData) {
@@ -192,6 +198,7 @@ export async function updateTradeJournal(formData: FormData) {
   const updated = await db
     .update(trades)
     .set({
+      setupId: await resolveSetupId(user.id, d.setup),
       reason: d.reason,
       notes: d.notes,
       emotion: d.emotion,
